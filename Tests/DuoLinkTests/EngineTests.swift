@@ -1,0 +1,528 @@
+import Foundation
+
+final class EngineTests {
+    let fm = FileManager.default
+    let root = URL(fileURLWithPath:"/private/tmp").appendingPathComponent("DuoTest-"+UUID().uuidString)
+    let engine = Engine()
+    func dir(_ name:String) throws -> URL {
+        let u = root.appendingPathComponent(name)
+        try fm.createDirectory(at:u,withIntermediateDirectories:true)
+        return u
+    }
+    func file(_ name:String) throws -> URL {
+        let u = root.appendingPathComponent(name)
+        try Data(name.utf8).write(to:u,options:.withoutOverwriting)
+        return u
+    }
+    func testReplacedParents() throws {
+        let src = try dir("src"), dst = try dir("dst")
+        for name in ["merged","new","safe"] {
+            _ = try dir("src/"+name)
+            _ = try file("src/"+name+"/file")
+        }
+        let existing = try dir("dst/src/merged")
+        let plan = try engine.plan([Source(url:src)],dst)
+        try fm.moveItem(at:existing,to:root.appendingPathComponent("saved"))
+        _ = try dir("dst/src/merged")
+        _ = try dir("dst/src/new")
+        let result = try engine.execute(plan)
+        XCTAssertEqual(result.status,"部分完成")
+        for name in ["merged","new"] {
+            XCTAssertTrue(fact(dst.appendingPathComponent("src/"+name+"/file")) == nil)
+        }
+        XCTAssertEqual(result.files.filter{$0.linked}.count,1)
+        let single = try file("root-file")
+        let direct = try engine.plan([Source(url:single)],dst)
+        let changed = try engine.execute(direct) { job in
+            if job.status == "中断" {
+                try self.fm.moveItem(at:dst,to:self.root.appendingPathComponent("old"))
+                _ = try self.dir("dst")
+            }
+        }
+        XCTAssertEqual(changed.files.first?.result,"目标目录已变化")
+        XCTAssertTrue(fact(dst.appendingPathComponent("root-file")) == nil)
+    }
+    func testInterrupted() throws {
+        let src = try dir("src"), dst = try dir("dst")
+        _ = try file("src/test")
+        let p = try engine.plan([Source(url:src)],dst)
+        let db = Store(file:root.appendingPathComponent("interrupted.db"))
+        XCTAssertThrowsError(try engine.execute(p){ j in try db.save(j); throw Failure("stop") })
+        XCTAssertEqual(try db.load().first?.status,"中断")
+        let later = try dir("other")
+        try fm.createSymbolicLink(at:dst.appendingPathComponent("src"),withDestinationURL:later)
+        let result = try engine.execute(p)
+        XCTAssertEqual(result.status,"部分完成")
+        XCTAssertTrue(fact(later.appendingPathComponent("test")) == nil)
+    }
+    func testCancel() async throws {
+        let src = try dir("a"), dst = try dir("b")
+        for i in 0..<80 { _ = try file("a/" + String(i)) }
+        let p = try engine.plan([Source(url:src)],dst)
+        let task = Task.detached {
+            try Engine { text in
+                if text.hasPrefix("33/") { withUnsafeCurrentTask { $0?.cancel() } }
+            }.execute(p)
+        }
+        let j = try await task.value
+        XCTAssertEqual(j.status,"已取消")
+        XCTAssertTrue(j.files.contains{$0.result == "已创建"})
+        XCTAssertTrue(j.files.contains{$0.result == "待创建"})
+    }
+    func testScan() throws {
+        let a = try dir("下载/节目"), b = try dir("媒体"), c = try dir("精选")
+        let u = try file("下载/节目/=1,2.mkv")
+        for d in [b,c] { try fm.linkItem(at:u,to:d.appendingPathComponent("link")) }
+        let hits = engine.scan([a],deep:true,scopes:[b,b])
+        XCTAssertEqual(hits.first?.count,3)
+        XCTAssertEqual(hits.first?.paths.count,2)
+        XCTAssertTrue(csv(hits,scope:"A",date:Date()).contains("'=1,2"))
+        XCTAssertEqual(engine.scan([u],deep:true,scopes:[b,c]).first?.paths.count,3)
+        XCTAssertTrue(engine.scan([a.deletingLastPathComponent()],deep:false,scopes:[]).isEmpty)
+    }
+    func testHistory() throws {
+        let src = try dir("A"), dst = try dir("B")
+        _ = try dir("A/empty")
+        let u = try file("A/a")
+        let db = Store(file:root.appendingPathComponent("test.db"))
+        let p = try engine.plan([Source(url:src)],dst)
+        let j = try engine.execute(p,save:db.save)
+        XCTAssertEqual(try db.load().first?.id,j.id)
+        let target = dst.appendingPathComponent("A/a")
+        XCTAssertEqual(fact(u)?.key,fact(target)?.key)
+        XCTAssertTrue(fact(dst.appendingPathComponent("A/empty"))?.dir == true)
+        XCTAssertEqual(try engine.plan(j.sources,dst).files.first?.result,"已关联")
+        XCTAssertEqual(try engine.verify(j).summary,"关联正常")
+        try fm.moveItem(at:target,to:root.appendingPathComponent("saved"))
+        XCTAssertEqual(try engine.verify(j).files.first?.check,"目标缺失")
+        _ = try file("B/A/a")
+        XCTAssertEqual(try engine.verify(j).files.first?.check,"身份不同")
+        XCTAssertEqual(try engine.plan(j.sources,dst).files.first?.result,"同名冲突")
+        try db.forget(j.id)
+        XCTAssertTrue(try db.load().isEmpty)
+        XCTAssertEqual(try Data(contentsOf:target),Data("B/A/a".utf8))
+    }
+    func testGuardrails() throws {
+        let src = try dir("A"), dst = try dir("B"), child = try dir("A/child")
+        let u = try file("A/a")
+        XCTAssertThrowsError(try engine.plan([Source(url:src)],child))
+        XCTAssertThrowsError(try engine.plan([Source(url:src),Source(url:u)],dst))
+        let p = try engine.plan([Source(url:u)],dst)
+        _ = try file("B/a")
+        XCTAssertEqual(try engine.execute(p).status,"部分完成")
+        XCTAssertEqual(fact(u)?.count,1)
+        try fm.createSymbolicLink(at:src.appendingPathComponent("loop"),withDestinationURL:src)
+        XCTAssertEqual(engine.scan([src],deep:true,scopes:[]).count,2)
+    }
+}
+
+func XCTAssertTrue(_ value:Bool,line:Int = #line) { precondition(value,"failed at \(line)") }
+func XCTAssertEqual<T:Equatable>(_ a:T,_ b:T,line:Int = #line) { precondition(a==b,"\(a) != \(b) at \(line)") }
+func XCTAssertThrowsError<T>(_ block:@autoclosure ()throws->T) {
+    do { _ = try block(); fatalError("expected rejection") } catch {}
+}
+@main struct Runner {
+    static func main() async throws {
+        try EngineTests().testLanguages080()
+        try EngineTests().testHistory070()
+        try EngineTests().testConflicts070()
+        print("PASS v0.7.0 target-only scope, repair exclusion, dates, history search, type and parent conflicts")
+        try EngineTests().testStorage()
+        print("PASS storage: local link probe, collisions, changed root, simulated external, network and cloud metadata")
+        try await EngineTests().testQuery030()
+        print("PASS directory dedup, shallow search, history shortcut, summary, alias filter, sorting, CSV and cancellation")
+        try EngineTests().testSettings()
+        print("PASS settings, hidden files, stop on conflict, import validation, deduplication, rollback and expiration")
+        try await EngineTests().testBatch()
+        print("PASS batch, batch cancellation, interrupted repair recovery")
+        try EngineTests().testDelta()
+        try EngineTests().testChanged()
+        try EngineTests().testSingle()
+        print("PASS incremental, selective repair, persistence, replacement and conflict, scope")
+        try EngineTests().testReplacedParents()
+        print("PASS replaced root, changed merge folder, raced mkdir and unaffected sibling")
+        try EngineTests().testInterrupted()
+        try await EngineTests().testCancel()
+        try EngineTests().testScan()
+        try EngineTests().testHistory()
+        try EngineTests().testGuardrails()
+        print("PASS cancellation, interruption, symlink race, scan, history, guardrails")
+    }
+}
+
+extension EngineTests {
+    func testLanguages080() throws {
+        let resources = URL(fileURLWithPath:fm.currentDirectoryPath).appendingPathComponent("Resources")
+        func table(_ language:String) throws -> [String:String] {
+            let file = resources.appendingPathComponent(language+".lproj/Localizable.strings")
+            let data = try Data(contentsOf:file)
+            let dict = try PropertyListSerialization.propertyList(from:data,format:nil) as! [String:String]
+            let lines = String(decoding:data,as:UTF8.self).split(separator:"\n").filter{$0.hasPrefix("\"")}
+            XCTAssertEqual(lines.count,dict.count)
+            return dict
+        }
+        let cn = try table("zh-Hans"), en = try table("en")
+        XCTAssertEqual(Set(cn.keys),Set(en.keys))
+        for (key,value) in en {
+            XCTAssertTrue(!value.isEmpty)
+            XCTAssertEqual(value.components(separatedBy:"%lld").count,key.components(separatedBy:"%lld").count)
+            XCTAssertTrue(value.range(of:"[一-鿿]",options:.regularExpression) == nil)
+        }
+        let english = AppText(locale:Locale(identifier:"en-US"),resources:resources)
+        let chinese = AppText(locale:Locale(identifier:"zh-Hans"),resources:resources)
+        XCTAssertEqual(english("Finder"),"Finder")
+        XCTAssertEqual(chinese("Finder"),"访达")
+        XCTAssertEqual(english.message("3 项待处理"),"3 to review")
+        XCTAssertEqual(english.message("来源不可用 · /测试/新增文件"),"Source unavailable · /测试/新增文件")
+        let src = try dir("input"),dst = try dir("output")
+        let path = try file("input/目标缺失.txt")
+        let verified = try engine.verify(engine.execute(engine.plan([Source(url:src)],dst)))
+        XCTAssertTrue(verified.matchesHistory("Verified",ui:english))
+        XCTAssertEqual(verified.files.first?.check,"仍关联")
+        let hits = engine.scan([path],deep:false,scopes:[dst])
+        let report = csv(hits,scope:"local",date:Date(),ui:english)
+        XCTAssertTrue(report.contains("Confirmed path") && report.contains("Found") && report.contains("目标缺失.txt"))
+        print("PASS bilingual resources, \(en.count) matching keys, placeholders, translated search, CSV and original paths")
+    }
+
+    func testDelta() throws {
+        let src = try dir("剧集"), dst = try dir("媒体")
+        let first = try file("剧集/01")
+        _ = try file("剧集/02")
+        let db = Store(file:root.appendingPathComponent("v2.db"))
+        let original = try engine.execute(engine.plan([Source(url:src)],dst))
+        let oldData = try JSONEncoder().encode(original)
+        XCTAssertTrue(!String(decoding:oldData,as:UTF8.self).contains("changes"))
+        let old = try JSONDecoder().decode(Job.self,from:oldData)
+        for i in ["01","02"] {
+            try fm.moveItem(at:dst.appendingPathComponent("剧集/"+i),to:root.appendingPathComponent("keep"+i))
+        }
+        _ = try file("媒体/剧集/02")
+        _ = try dir("剧集/字幕")
+        let sub = try file("剧集/字幕/03.srt")
+        _ = try file("剧集/04")
+        _ = try file("媒体/剧集/04")
+        let a = try engine.verify(old)
+        XCTAssertEqual(a.additions,1)
+        XCTAssertEqual(a.candidates.count,2)
+        XCTAssertTrue(fact(dst.appendingPathComponent("剧集/字幕")) == nil)
+        XCTAssertEqual(a.files.first{$0.src.lastPathComponent=="02"}?.check,"身份不同")
+        let missing = a.candidates.filter{$0.check=="目标缺失"}
+        let b = try engine.repair(a,approved:missing,save:db.save)
+        XCTAssertEqual(b.count,1)
+        XCTAssertEqual(fact(first)?.count,3)
+        XCTAssertEqual(fact(sub)?.count,1)
+        XCTAssertEqual(b.job.candidates.count,1)
+        let c = try engine.repair(b.job,approved:b.job.candidates,save:db.save)
+        XCTAssertEqual(c.count,1)
+        XCTAssertEqual(fact(sub)?.key,fact(dst.appendingPathComponent("剧集/字幕/03.srt"))?.key)
+        XCTAssertEqual(try db.load().count,1)
+        let reloaded = try db.load()[0]
+        XCTAssertEqual(reloaded.id,original.id)
+        XCTAssertEqual(try engine.verify(reloaded).candidates.count,0)
+        XCTAssertEqual(try Data(contentsOf:dst.appendingPathComponent("剧集/02")),Data("媒体/剧集/02".utf8))
+        XCTAssertThrowsError(try engine.repair(a,approved:missing))
+    }
+    func testChanged() throws {
+        let src = try dir("s"), dst = try dir("d")
+        let initial = try engine.execute(engine.plan([Source(url:src)],dst))
+        let new = try file("s/new")
+        let checked = try engine.verify(initial)
+        XCTAssertEqual(checked.candidates.count,1)
+        try fm.moveItem(at:new,to:root.appendingPathComponent("saved"))
+        _ = try file("s/new")
+        XCTAssertThrowsError(try engine.repair(checked,approved:checked.candidates))
+        let again = try engine.verify(initial)
+        _ = try file("d/s/new")
+        XCTAssertThrowsError(try engine.repair(again,approved:again.candidates))
+        XCTAssertEqual(fact(new)?.count,1)
+    }
+    func testSingle() throws {
+        _ = try dir("s")
+        let u = try file("s/a"), dst = try dir("d")
+        let job = try engine.execute(engine.plan([Source(url:u,prefix:"top/nested")],dst))
+        _ = try file("s/b")
+        let target = dst.appendingPathComponent("top/nested/a")
+        try fm.moveItem(at:target,to:root.appendingPathComponent("keep"))
+        let checked = try engine.verify(job)
+        XCTAssertEqual(checked.additions,0)
+        XCTAssertEqual(checked.candidates.count,1)
+        try fm.moveItem(at:u,to:root.appendingPathComponent("old"))
+        _ = try file("s/a")
+        XCTAssertEqual(try engine.verify(job).candidates.count,0)
+        XCTAssertThrowsError(try engine.repair(checked,approved:checked.candidates))
+        XCTAssertTrue(fact(target)==nil)
+    }
+}
+
+extension EngineTests {
+    func testBatch() async throws {
+        let dst = try dir("target")
+        let db = Store(file:root.appendingPathComponent("batch.db"))
+        let jobs = try ["one","two"].map{ name in
+            try engine.execute(engine.plan([Source(url:try file(name))],dst),save:db.save)
+        }
+        let partial = try await Task.detached {
+            let e = Engine { text in
+                if text.contains("2/2 · two") { withUnsafeCurrentTask{$0?.cancel()} }
+            }
+            return try e.verifyBatch(jobs,save:db.save)
+        }.value
+        XCTAssertEqual(partial.count,1)
+        XCTAssertEqual(try db.load().filter{$0.verified != nil}.count,1)
+        XCTAssertEqual(try engine.verifyBatch(jobs,save:db.save).count,2)
+        XCTAssertEqual(try db.load().filter{$0.verified != nil}.count,2)
+        let task = try dir("new")
+        let start = try engine.execute(engine.plan([Source(url:task)],dst))
+        for i in 0..<60 { _ = try file("new/"+String(i)) }
+        let ready = try engine.verify(start)
+        let repaired = try await Task.detached {
+            let e = Engine { s in
+                if s.hasPrefix("33/") { withUnsafeCurrentTask{$0?.cancel()} }
+            }
+            return try e.repair(ready,approved:ready.candidates,save:db.save)
+        }.value
+        XCTAssertTrue(repaired.count>0 && repaired.count<60)
+        let restored = try db.load().first{$0.id == ready.id}!
+        XCTAssertEqual(try engine.verify(restored).candidates.count,60-repaired.count)
+    }
+}
+
+extension EngineTests {
+    func testSettings() throws {
+        let s = try dir("s"),d = try dir("d")
+        _ = try file("s/.hidden")
+        _ = try file("s/normal")
+        _ = try dir("s/.secret")
+        _ = try file("s/.secret/test")
+        let roots = [Source(url:s)]
+        let p = try engine.plan(roots,d,skipHidden:true)
+        XCTAssertEqual(p.files.count,1)
+        XCTAssertEqual(try engine.plan(roots,d).files.count,3)
+        var j = try engine.execute(p)
+        XCTAssertEqual(try engine.verify(j).additions,0)
+        _ = try file("s/conflict")
+        _ = try file("d/s/conflict")
+        XCTAssertThrowsError(try engine.plan(roots,d,stopOnConflict:true))
+        XCTAssertEqual(try engine.plan(roots,d).files.filter{$0.result=="同名冲突"}.count,1)
+        let db = Store(file:root.appendingPathComponent("history.db"))
+        j.date = Date(timeIntervalSince1970:0)
+        j = try engine.verify(j)
+        let data = try Archive(jobs:[j,j]).encode()
+        let rows = try Archive.read(data,excluding:[])
+        XCTAssertEqual(rows.count,1)
+        XCTAssertTrue(rows.first?.verified == nil)
+        XCTAssertEqual(try Archive.read(data,excluding:[j.id]).count,0)
+        var bad = j
+        bad.entries.append(Entry(src:s,dst:root.appendingPathComponent("outside"),key:nil,result:"已创建"))
+        XCTAssertThrowsError(try Archive.read(Archive(jobs:[bad]).encode(),excluding:[]))
+        try db.batch(insert:rows)
+        XCTAssertEqual(try db.load().count,1)
+        var copy = j; copy.id=UUID()
+        XCTAssertThrowsError(try db.batch(insert:[copy,j]))
+        XCTAssertEqual(try db.load().count,1)
+        var prefs = Preferences()
+        XCTAssertTrue(prefs.expired(rows).isEmpty)
+        prefs.days=30
+        prefs.skipHidden=true; prefs.start=2; prefs.folders=[s.path]
+        prefs.repository="example/repo"
+        XCTAssertEqual(prefs.releaseURL?.host,"api.github.com")
+        XCTAssertEqual(Preferences.version("v0.2.1"),[0,2,1])
+        let restored = try JSONDecoder().decode(Preferences.self,from:JSONEncoder().encode(prefs))
+        XCTAssertEqual(prefs,restored)
+        try db.batch(forget:prefs.expired(rows).map(\.id))
+        XCTAssertTrue(try db.load().isEmpty)
+        XCTAssertEqual(fact(s.appendingPathComponent("normal"))?.count,2)
+    }
+}
+
+extension EngineTests {
+    func testQuery030() async throws {
+        let input = try dir("Download"), nested = try dir("Download/Sub"), extra = try dir("Library")
+        let a = try file("Download/episode2")
+        _ = try file("Download/episode10")
+        _ = try file("Download/Sub/one")
+        let linked = extra.appendingPathComponent("Alias")
+        try fm.linkItem(at:a,to:linked)
+        try fm.linkItem(at:a,to:nested.appendingPathComponent("other"))
+        try fm.createSymbolicLink(at:input.appendingPathComponent("loop"),withDestinationURL:input)
+        let r = engine.report([input,nested,input],deep:true,scopes:[input,nested,extra,extra])
+        XCTAssertEqual(r.stats.total,3)
+        XCTAssertEqual(r.stats.paths,5)
+        XCTAssertEqual(r.stats.single,2)
+        XCTAssertEqual(r.stats.multi,1)
+        XCTAssertEqual(r.stats.warnings,1)
+        XCTAssertEqual(r.folders,3)
+        XCTAssertEqual(r.stats.missing,0)
+        XCTAssertEqual(r.hits.first?.name,"episode2")
+        let shallow = engine.report([input],deep:false,scopes:[input])
+        XCTAssertEqual(shallow.stats.total,2)
+        XCTAssertEqual(shallow.stats.missing,1)
+        XCTAssertEqual(shallow.stats.incomplete,1)
+        let known = engine.report([input],deep:true,scopes:[extra],known:[linked,linked])
+        XCTAssertEqual(known.folders,2)
+        XCTAssertEqual(known.stats.paths,5)
+        let filtered = try QueryRows.make(r.hits,filter:1,search:"ALIAS",order:[])
+        XCTAssertEqual(filtered.rows.count,1)
+        XCTAssertEqual(filtered.rows[0].located,3)
+        let desc = try QueryRows.make(r.hits,filter:2,search:"",order:[KeyPathComparator(\Hit.size,order:.reverse)])
+        XCTAssertEqual(desc.rows.first?.name,"episode10")
+        XCTAssertEqual(desc.selection(Set(desc.rows.map(\.id))).count,2)
+        let out = csv(desc.rows,scope:"preview",date:Date()).components(separatedBy:"\r\n")
+        XCTAssertTrue(out[1].contains("episode10"))
+        XCTAssertEqual(out.count,3)
+        XCTAssertEqual(try QueryRows.make(r.hits,filter:4,search:"",order:[]).rows.count,1)
+        for n in 0..<132 { _ = try file("Download/\(n)") }
+        let partial = await Task.detached {
+            let e = Engine{_ in withUnsafeCurrentTask{$0?.cancel()}}
+            return e.report([input],deep:true,scopes:[extra])
+        }.value
+        XCTAssertTrue(partial.examined>0 && partial.examined<135)
+        XCTAssertEqual(partial.folders,1)
+    }
+}
+
+extension EngineTests {
+    func testStorage() throws {
+        let base = try dir("probe")
+        let check = try StorageCheck.inspect(base)
+        let name = "DuoLink-Test-" + UUID().uuidString
+        XCTAssertThrowsError(try check.test(folder:"../escape"))
+        try check.test(folder:name)
+        XCTAssertThrowsError(try check.test(folder:name))
+        let sample = base.appendingPathComponent(name)
+        let hits = engine.scan([sample],deep:true,scopes:[])
+        XCTAssertEqual(hits.count,1)
+        XCTAssertEqual(hits.first?.located,2)
+        XCTAssertEqual(hits.first?.count,2)
+        let dest = try dir("reconnected")
+        var reconnected = try engine.execute(engine.plan([Source(url:sample)],dest))
+        for i in reconnected.entries.indices {reconnected.entries[i].check = "设备离线"}
+        XCTAssertEqual(try engine.verify(reconnected).summary,"关联正常")
+        try fm.moveItem(at:base,to:root.appendingPathComponent("kept"))
+        _ = try dir("probe")
+        XCTAssertThrowsError(try check.test(folder:"DuoLink-Test-"+UUID().uuidString))
+        XCTAssertTrue(try fm.contentsOfDirectory(atPath:base.path).isEmpty)
+
+        func mock(_ local:Bool, _ supports:Bool?, locked:Bool = false) -> StorageCheck {
+            StorageCheck(root:base,identity:check.identity,uuid:nil,format:"mock",
+                         local:local,internalDisk:false,readOnly:locked,hardLinks:supports,writable:!locked)
+        }
+        XCTAssertEqual(mock(true,true).kind,"外接磁盘")
+        try mock(true,true).validateDestination()
+        XCTAssertThrowsError(try mock(true,false).validateDestination())
+        XCTAssertEqual(mock(false,nil).kind,"网络卷")
+        try mock(false,nil).validateDestination()
+        XCTAssertThrowsError(try mock(false,true,locked:true).validateDestination())
+        XCTAssertTrue(StorageCheck.isSyncPath(base.appendingPathComponent("Library/CloudStorage/OneDrive-Test",isDirectory:true)))
+        XCTAssertTrue(StorageCheck.isSyncPath(base.appendingPathComponent("Library/Mobile Documents/iCloud",isDirectory:true)))
+        for (code,reason) in [(EXDEV,"跨卷"),(ENOTSUP,"不支持"),(EPERM,"拒绝"),(ETIMEDOUT,"连接中断"),(EROFS,"只读")] {
+            XCTAssertTrue(StorageCheck.error(code).localizedDescription.contains(reason))
+        }
+        var s = stat()
+        s.st_mode = S_IFREG
+        s.st_ino = 77
+        s.st_nlink = 2
+        let original = Fact(s)
+        s.st_flags = UInt32(SF_DATALESS)
+        XCTAssertTrue(Fact(s).cloud && !Fact(s).confirmedLink(original))
+        s.st_flags = 0
+        s.st_nlink = 1
+        XCTAssertTrue(!Fact(s).confirmedLink(original))
+        s.st_nlink = 2
+        s.st_dev += 1
+        XCTAssertTrue(!Fact(s).confirmedLink(original))
+    }
+}
+
+extension EngineTests {
+    func testHistory070() throws {
+        let src = try dir("Source"), dst = try dir("Out")
+        let old = try file("Source/old")
+        let linked = try file("Source/linked")
+        let job = try engine.execute(engine.plan([Source(url:src)],dst,skipHidden:true))
+        try fm.moveItem(at:old,to:root.appendingPathComponent("kept"))
+        _ = try dir("Out/Source/Bonus")
+        let extra = try file("Out/Source/Bonus/Trailer.txt")
+        let prior = fact(extra)
+        _ = try file("Out/Source/.hidden")
+        _ = try file("Out/unrelated")
+        _ = try file("Source/new")
+        _ = try file("Source/clash")
+        _ = try file("Out/Source/clash")
+        _ = try dir("Source/newFolder")
+        _ = try file("Out/Source/newFolder")
+        let outside = try dir("other")
+        _ = try file("other/ignored")
+        try fm.createSymbolicLink(at:dst.appendingPathComponent("Source/alias"),withDestinationURL:outside)
+        var checked = try engine.verify(job)
+        XCTAssertEqual(checked.extras,1)
+        XCTAssertEqual(checked.inspection.filter(\.targetOnly).first?.dst.path,extra.path)
+        XCTAssertEqual(checked.files.first{$0.src.path==old.path}?.check,"来源缺失")
+        XCTAssertEqual(checked.candidates.count,1)
+        XCTAssertTrue(checked.inspection.contains{$0.check=="新增同名冲突"})
+        XCTAssertTrue(checked.inspection.contains{$0.check=="类型冲突"})
+        XCTAssertThrowsError(try engine.repair(checked,approved:checked.inspection.filter(\.targetOnly)))
+        let fixed = try engine.repair(checked,approved:checked.candidates)
+        XCTAssertEqual(fixed.count,1)
+        XCTAssertEqual(fixed.job.extras,1)
+        XCTAssertEqual(fact(extra)?.key,prior?.key)
+        XCTAssertEqual(fact(extra)?.count,1)
+        XCTAssertTrue(try Data(contentsOf:extra) == Data("Out/Source/Bonus/Trailer.txt".utf8))
+        var calendar = Calendar(identifier:.gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT:28800)!
+        checked.date = calendar.date(from:DateComponents(year:2024,month:2,day:29,hour:0,minute:5))!
+        for term in ["2024","2024/2","2024-02-29","2024年2月29日","TRAILER.txt","目标额外文件","Bonus/Trailer"] {
+            XCTAssertTrue(checked.matchesHistory(term,calendar:calendar))
+        }
+        XCTAssertTrue(!checked.matchesHistory("2024-03-01",calendar:calendar))
+        let db = Store(file:root.appendingPathComponent("history070.db"))
+        try db.save(checked)
+        XCTAssertEqual(try db.load().first?.extras,1)
+        let single = try engine.execute(engine.plan([Source(url:linked)],dst))
+        XCTAssertEqual(try engine.verify(single).extras,0)
+        let mapped = dst.appendingPathComponent("Source")
+        try fm.moveItem(at:mapped,to:root.appendingPathComponent("previous"))
+        _ = try dir("Out/Source")
+        _ = try file("Out/Source/unrelated")
+        let switched = try engine.verify(job)
+        XCTAssertEqual(switched.extras,0)
+        XCTAssertEqual(switched.candidates.count,0)
+        XCTAssertTrue(switched.inspection.contains{$0.check=="目标目录已变化"})
+        try fm.moveItem(at:mapped,to:root.appendingPathComponent("unrelated-dir"))
+        let missing = try engine.verify(job)
+        XCTAssertTrue(!missing.candidates.isEmpty)
+        let rebuilt = try engine.repair(missing,approved:missing.candidates)
+        XCTAssertTrue(!rebuilt.job.inspection.contains{$0.check=="目标目录已变化"})
+        XCTAssertTrue(rebuilt.job.files.contains{$0.src == linked && $0.check=="仍关联"})
+    }
+
+    func testConflicts070() throws {
+        let src = try dir("Source"), dst = try dir("Out")
+        _ = try dir("Source/sub")
+        _ = try file("Source/sub/child")
+        _ = try file("Source/asDir")
+        _ = try file("Source/same")
+        _ = try file("Source/ok")
+        _ = try dir("Out/Source/asDir")
+        _ = try file("Out/Source/asDir/unrelated")
+        _ = try file("Out/Source/same")
+        let protected = try file("Out/Source/sub")
+        let sources = [Source(url:src)]
+        let plan = try engine.plan(sources,dst)
+        XCTAssertEqual(plan.entries.filter{$0.result=="类型冲突"}.count,2)
+        XCTAssertEqual(plan.entries.filter{$0.result=="同名冲突"}.count,1)
+        XCTAssertEqual(plan.entries.filter{$0.result=="上级目录冲突"}.count,1)
+        XCTAssertThrowsError(try engine.plan(sources,dst,stopOnConflict:true))
+        let result = try engine.verify(engine.execute(plan))
+        XCTAssertEqual(result.files.first{$0.src.lastPathComponent=="ok"}?.check,"仍关联")
+        XCTAssertEqual(result.entries.filter{$0.check=="类型冲突"}.count,2)
+        XCTAssertEqual(result.extras,0)
+        XCTAssertTrue(!result.inspection.contains{$0.dst.lastPathComponent == "unrelated"})
+        XCTAssertEqual(try Data(contentsOf:protected),Data("Out/Source/sub".utf8))
+        let single = try file("solo")
+        let mapped = [Source(url:single,prefix:"Source/sub")]
+        XCTAssertEqual(try engine.plan(mapped,dst).files.first?.result,"上级目录冲突")
+        XCTAssertThrowsError(try engine.plan(mapped,dst,stopOnConflict:true))
+    }
+}

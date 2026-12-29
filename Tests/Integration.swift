@@ -1,0 +1,57 @@
+import SwiftUI
+
+@main struct IntegrationChecks {
+    @MainActor static func main() async throws {
+        let app = NSApplication.shared
+        let m = Model(load:false)
+        let bridge = SystemBridge()
+        bridge.model = m
+        bridge.applicationDidFinishLaunching(Notification(name:NSApplication.didFinishLaunchingNotification))
+        precondition((app.servicesProvider as? SystemBridge) === bridge)
+        let url = URL(fileURLWithPath:CommandLine.arguments[1],isDirectory:true)
+        let dst = url.appendingPathComponent("目标",isDirectory:true)
+        let a = url.appendingPathComponent("第一集.txt"), b = url.appendingPathComponent("第二集.txt")
+        try FileManager.default.createDirectory(at:dst,withIntermediateDirectories:false)
+        try Data("one".utf8).write(to:a,options:.withoutOverwriting)
+        try Data("two".utf8).write(to:b,options:.withoutOverwriting)
+        let spec = try PropertyListSerialization.propertyList(from:Data(contentsOf:URL(fileURLWithPath:"Info.plist")),format:nil) as! [String:Any]
+        let services = spec["NSServices"] as! [[String:Any]]
+        precondition(services.count == FinderAction.allCases.count)
+        for service in services {
+            let message = service["NSMessage"] as! String
+            precondition(bridge.responds(to:NSSelectorFromString(message+":userData:error:")))
+        }
+        @MainActor func receive(_ action:FinderAction,_ items:[URL]) -> NSString? {
+            let service = services.first {($0["NSUserData"] as? String) == action.rawValue}!
+            let board = NSPasteboard.withUniqueName()
+            defer {board.releaseGlobally()}
+            precondition(board.writeObjects(items as [NSURL]))
+            var error:NSString?
+            bridge.duoLinkSelection(board,userData:service["NSUserData"] as? String,error:&error)
+            return error
+        }
+        precondition(receive(.compare,[a,b]) == nil)
+        precondition(m.compare && m.pair.compactMap{$0?.path} == [a.path,b.path])
+        precondition(receive(.compare,[a]) != nil)
+        precondition(receive(.destination,[b]) != nil && m.dest == nil)
+        precondition(receive(.source,[a,b]) == nil && m.page == 1 && m.sources.count == 2)
+        precondition(receive(.destination,[dst]) == nil)
+        await m.task?.value
+        precondition(m.plan?.files.count == 2)
+        precondition(receive(.query,[a,b]) == nil)
+        await m.task?.value
+        precondition(m.report.stats.total == 2 && m.page == 0)
+        bridge.application(app,open:[a,b,a])
+        await m.pendingOpen?.value
+        await m.task?.value
+        precondition(m.inputs.count == 2 && m.report.stats.total == 2)
+        let files = try FileManager.default.contentsOfDirectory(atPath:dst.path)
+        precondition(files.isEmpty && fact(a)?.count == 1 && fact(b)?.count == 1)
+        precondition(bridge.applicationDockMenu(app)?.items.count == 3)
+        precondition(bridge.applicationShouldTerminate(app) == .terminateNow)
+        m.busy = "test"
+        precondition(receive(.destination,[dst]) != nil)
+        precondition(m.prefs.notify != true)
+        print("PASS Finder selectors and private pasteboards, 4 actions, preflight only, invalid/busy selection, multi-open, Dock menu and idle quit")
+    }
+}

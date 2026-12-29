@@ -1,0 +1,94 @@
+import Foundation
+
+struct Preferences: Codable,Equatable {
+    var start = 0
+    var language = "auto"
+    var destination = ""
+    var skipHidden = false
+    var stopOnConflict = false
+    var scanFolder = ""
+    var recursive = true
+    var historyPaths = true
+    var folders = [String]()
+    var record = true
+    var notify:Bool?
+    var days = 0
+    var repository = ""
+
+    static let key = "DuoLink.settings.1"
+    static func load(_ defaults:UserDefaults = .standard) -> Self {
+        guard let data = defaults.data(forKey:key),let value = try? JSONDecoder().decode(Self.self,from:data),
+              (0...2).contains(value.start) else {return Self()}
+        return value
+    }
+    func save(_ defaults:UserDefaults = .standard) {
+        if let data = try? JSONEncoder().encode(self) { defaults.set(data,forKey:Self.key) }
+    }
+    var locale: Locale {
+        let english = language == "en" || (language == "auto" && Locale.preferredLanguages.first?.hasPrefix("en") == true)
+        return Locale(identifier:english ? "en":"zh-Hans")
+    }
+    var ui:AppText {locale.identifier.hasPrefix("en") ? .english : .chinese}
+    var defaultDestination:URL? { destination.isEmpty ? nil:URL(fileURLWithPath:destination,isDirectory:true) }
+    func expired(_ jobs:[Job], now:Date = Date()) -> [Job] {
+        guard days>0,let cutoff = Calendar.current.date(byAdding:.day,value:-days,to:now) else {return []}
+        return jobs.filter{$0.date < cutoff}
+    }
+    var releaseURL:URL? {
+        guard repository.range(of:"^[A-Za-z0-9_-]+/[A-Za-z0-9_-][A-Za-z0-9._-]*$",options:.regularExpression) != nil else { return nil }
+        return URL(string:"https://api.github.com/repos/"+repository+"/releases/latest")
+    }
+    static func version(_ tag:String) -> [Int]? {
+        let raw = tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
+        let parts = raw.split(separator:".",omittingEmptySubsequences:false)
+        let values = parts.compactMap{Int($0)}
+        guard values.count == 3,parts.count == 3,values.allSatisfy({$0>=0}) else {return nil}
+        return values
+    }
+}
+
+struct Archive:Codable {
+    var format = "DuoLink.macOS.1"
+    var jobs:[Job]
+    func encode() throws -> Data { try JSONEncoder().encode(self) }
+    static func read(_ data:Data, excluding existing:Set<UUID>) throws -> [Job] {
+        let archive = try JSONDecoder().decode(Self.self,from:data)
+        guard archive.format == "DuoLink.macOS.1" else {throw Failure("不支持的备份格式")}
+        var seen = existing
+        var accepted = [Job]()
+        for var job in archive.jobs where seen.insert(job.id).inserted {
+            guard valid(job.dest), !job.sources.isEmpty else {throw Failure("目标路径无效")}
+            var roots = [String:[String]]()
+            var prefixes = Set<String>()
+            for source in job.sources {
+                let parts = source.prefix.split(separator:"/").map(String.init)
+                guard valid(source.url),!source.prefix.hasPrefix("/"),!parts.contains(".."),!parts.contains("."),
+                      !inside(job.dest,source.url), roots[source.url.path] == nil else {throw Failure("来源路径无效")}
+                var base = job.dest.pathComponents
+                for part in parts { base.append(part); prefixes.insert(NSString.path(withComponents:base)) }
+                roots[source.url.path] = base + [source.url.lastPathComponent]
+            }
+            var destinations = Set<String>()
+            for i in job.entries.indices {
+                let e = job.entries[i]
+                guard valid(e.src),valid(e.dst),destinations.insert(e.dst.path).inserted else {throw Failure("明细路径无效")}
+                if e.dir && e.key == nil && prefixes.contains(e.dst.path) {
+                    guard roots[e.src.path] != nil else {throw Failure("目录映射无效")}
+                } else {
+                    var path = e.src
+                    while roots[path.path] == nil && path.path != "/" { path.deleteLastPathComponent() }
+                    guard let base = roots[path.path],base + Array(e.src.pathComponents.dropFirst(path.pathComponents.count)) == e.dst.pathComponents else {throw Failure("明细与任务目录不符")}
+                }
+                job.entries[i].check = ""
+            }
+            job.verified = nil
+            job.changes = nil
+            accepted.append(job)
+        }
+        return accepted
+    }
+    private static func valid(_ u:URL) -> Bool {
+        u.isFileURL && (u.host ?? "").isEmpty && u.path.hasPrefix("/") && u.path != "/" &&
+        !u.pathComponents.contains("..") && !u.pathComponents.contains(".") && !u.path.contains("\0")
+    }
+}
