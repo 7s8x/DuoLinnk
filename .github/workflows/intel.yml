@@ -1,0 +1,58 @@
+name: Intel Mac verification
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  intel:
+    name: Native Intel macOS 15
+    runs-on: macos-15-intel
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Confirm native Intel host
+        run: |
+          sw_vers
+          uname -m
+          sysctl -n machdep.cpu.brand_string
+          test "$(uname -m)" = x86_64
+          sysctl -n machdep.cpu.brand_string | grep -i Intel
+          test "$(sysctl -in sysctl.proc_translated)" != 1
+          swift --version
+      - name: Build and validate metadata
+        run: |
+          plutil -lint Info.plist Resources/*/*.strings
+          swift build
+          lipo -verify_arch x86_64 .build/debug/DuoLinnk
+      - name: Test filesystem and localization
+        run: zsh test.sh
+      - name: Check Finder service handlers and Dock menu
+        run: zsh integration.sh
+      - name: Render sample windows
+        run: zsh preview.sh
+      - name: Smoke test the published v0.9.1 Universal app
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          zip=DuoLinnk-0.9.1-macOS-Universal.zip
+          curl --fail --location --retry 2 --max-time 120 -o "$zip" "https://github.com/7s8x/DuoLinnk/releases/download/v0.9.1/$zip"
+          echo "73a11bc2477a5b5762b2dda70adfc79f520c89ea7991e2ffe689280fcd64dc2b  $zip" | shasum -a 256 -c -
+          ditto -x -k "$zip" .
+          codesign --verify --strict --all-architectures --verbose=2 DuoLinnk.app
+          test "$(plutil -extract CFBundleShortVersionString raw DuoLinnk.app/Contents/Info.plist)" = 0.9.1
+          binary=DuoLinnk.app/Contents/MacOS/DuoLinnk
+          lipo -verify_arch x86_64 arm64 "$binary"
+          "$binary" &
+          pid=$!
+          sleep 8
+          ps -p "$pid" -o comm= | grep 'MacOS/DuoLinnk$'
+          kill -TERM "$pid"
+          wait "$pid" || test "$?" -eq 143
