@@ -13,13 +13,15 @@ struct Preferences: Codable,Equatable {
     var record = true
     var notify:Bool?
     var days = 0
-    var repository = ""
+    var repository = "7s8x/DuoLinnk"
 
     static let key = "DuoLink.settings.1"
     static func load(_ defaults:UserDefaults = .standard) -> Self {
         guard let data = defaults.data(forKey:key),let value = try? JSONDecoder().decode(Self.self,from:data),
               (0...2).contains(value.start) else {return Self()}
-        return value
+        var prefs = value
+        if ["", "7s8x/duolink"].contains(prefs.repository.lowercased()) { prefs.repository = "7s8x/DuoLinnk" }
+        return prefs
     }
     func save(_ defaults:UserDefaults = .standard) {
         if let data = try? JSONEncoder().encode(self) { defaults.set(data,forKey:Self.key) }

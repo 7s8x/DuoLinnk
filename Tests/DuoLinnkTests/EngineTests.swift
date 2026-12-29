@@ -325,6 +325,10 @@ extension EngineTests {
         XCTAssertTrue(prefs.expired(rows).isEmpty)
         prefs.days=30
         prefs.skipHidden=true; prefs.start=2; prefs.folders=[s.path]
+        XCTAssertEqual(Preferences.key,"DuoLink.settings.1")
+        XCTAssertEqual(Archive(jobs:[]).format,"DuoLink.macOS.1")
+        XCTAssertTrue(Store().file.path.hasSuffix("/DuoLink/tasks.sqlite"))
+        XCTAssertEqual(prefs.releaseURL?.absoluteString,"https://api.github.com/repos/7s8x/DuoLinnk/releases/latest")
         prefs.repository="example/repo"
         XCTAssertEqual(prefs.releaseURL?.host,"api.github.com")
         XCTAssertEqual(Preferences.version("v0.2.1"),[0,2,1])
@@ -386,7 +390,7 @@ extension EngineTests {
     func testStorage() throws {
         let base = try dir("probe")
         let check = try StorageCheck.inspect(base)
-        let name = "DuoLink-Test-" + UUID().uuidString
+        let name = "DuoLinnk-Test-" + UUID().uuidString
         XCTAssertThrowsError(try check.test(folder:"../escape"))
         try check.test(folder:name)
         XCTAssertThrowsError(try check.test(folder:name))
@@ -401,7 +405,7 @@ extension EngineTests {
         XCTAssertEqual(try engine.verify(reconnected).summary,"关联正常")
         try fm.moveItem(at:base,to:root.appendingPathComponent("kept"))
         _ = try dir("probe")
-        XCTAssertThrowsError(try check.test(folder:"DuoLink-Test-"+UUID().uuidString))
+        XCTAssertThrowsError(try check.test(folder:"DuoLinnk-Test-"+UUID().uuidString))
         XCTAssertTrue(try fm.contentsOfDirectory(atPath:base.path).isEmpty)
 
         func mock(_ local:Bool, _ supports:Bool?, locked:Bool = false) -> StorageCheck {

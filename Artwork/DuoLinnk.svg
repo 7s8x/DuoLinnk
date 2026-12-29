@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1024" height="1024" viewBox="0 0 1024 1024">
+<title>DuoLinnk · B2</title>
+<defs>
+  <linearGradient id="blue" x1=".08" y1=".09" x2=".92" y2=".91">
+    <stop stop-color="#0931eb"/><stop offset=".44" stop-color="#005bff"/><stop offset="1" stop-color="#00c4fa"/>
+  </linearGradient>
+  <radialGradient id="depth" cx=".24" cy=".43" r=".73">
+    <stop stop-color="#001bbf" stop-opacity=".56"/><stop offset="1" stop-color="#0036ef" stop-opacity="0"/>
+  </radialGradient>
+  <linearGradient id="rim" x2=".2" y2="1"><stop stop-color="#84ceff"/><stop offset=".38" stop-color="#088eff"/><stop offset="1" stop-color="#009bfc"/></linearGradient>
+  <linearGradient id="jade" x1="0" y1="0" x2=".35" y2="1"><stop stop-color="#adffe7"/><stop offset=".55" stop-color="#84fbd8"/><stop offset="1" stop-color="#63f7ce"/></linearGradient>
+  <linearGradient id="pearl" x1=".2" y1="1" x2=".4" y2="0"><stop stop-color="#fff"/><stop offset=".65" stop-color="#ebf1fc"/><stop offset="1" stop-color="#d3e1f6"/></linearGradient>
+  <filter id="glow" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="9"/></filter>
+  <filter id="shade" x="-40%" y="-40%" width="180%" height="180%" color-interpolation-filters="sRGB">
+    <feGaussianBlur in="SourceAlpha" stdDeviation="10" result="soft"/>
+    <feOffset in="soft" dy="-8" result="up"/>
+    <feComposite in="SourceAlpha" in2="up" operator="out" result="edge"/>
+    <feFlood flood-color="#00285a" flood-opacity=".31"/>
+    <feComposite in2="edge" operator="in" result="low"/>
+    <feOffset in="soft" dy="7" result="down"/>
+    <feComposite in="SourceAlpha" in2="down" operator="out" result="lit"/>
+    <feFlood flood-color="white" flood-opacity=".58"/>
+    <feComposite in2="lit" operator="in" result="high"/>
+    <feMerge><feMergeNode in="SourceGraphic"/><feMergeNode in="low"/><feMergeNode in="high"/></feMerge>
+  </filter>
+  <filter id="shadow" x="-50%" y="-50%" width="200%" height="200%" color-interpolation-filters="sRGB">
+    <feDropShadow dx="0" dy="15" stdDeviation="15" flood-color="#001858" flood-opacity=".37"/>
+    <feDropShadow dx="0" dy="4" stdDeviation="4" flood-color="#001738" flood-opacity=".15"/>
+  </filter>
+  <path id="tile" d="M512 40H326C222 40 171 49 116 96C58 146 40 206 40 326V698C40 818 58 878 116 928C171 975 222 984 326 984H698C802 984 853 975 908 928C966 878 984 818 984 698V326C984 206 966 146 908 96C853 49 802 40 698 40Z"/>
+  <clipPath id="inside"><use xlink:href="#tile"/></clipPath>
+  <!-- Single master. Both stems have slope dx/dy = -0.23. -->
+  <path id="n" d="M279.4 360 L187.4 760 M240.3 530 C275 403 400 367 492 401 C563 427 597.7 470 577 560 L527.32 776" fill="none" stroke-width="68" stroke-linecap="round" stroke-linejoin="round"/>
+  <use id="green" xlink:href="#n" stroke="url(#jade)"/>
+  <use id="white" xlink:href="#n" stroke="url(#pearl)" transform="rotate(180 512 512)"/>
+  <clipPath id="front"><path d="M0 1024L1024 0V1024Z"/></clipPath>
+  <filter id="contact" x="-30%" y="-30%" width="160%" height="160%" color-interpolation-filters="sRGB">
+    <feGaussianBlur in="SourceAlpha" stdDeviation="11" result="a"/>
+    <feFlood flood-color="#00254b" flood-opacity=".46"/>
+    <feComposite in2="a" operator="in"/>
+  </filter>
+  <mask id="onGreen" mask-type="alpha"><use xlink:href="#green"/></mask>
+  <mask id="onWhite" mask-type="alpha"><use xlink:href="#white"/></mask>
+  <clipPath id="rear"><path d="M0 1024L1024 0H0Z"/></clipPath>
+</defs>
+<use xlink:href="#tile" fill="url(#blue)"/>
+<use xlink:href="#tile" fill="url(#depth)" stroke="url(#rim)" stroke-width="6"/>
+<g clip-path="url(#inside)">
+  <use xlink:href="#tile" fill="none" stroke="#83ffff" stroke-width="20" opacity=".86" filter="url(#glow)"/>
+</g>
+<g filter="url(#shadow)">
+  <use xlink:href="#green" filter="url(#shade)"/>
+  <g clip-path="url(#rear)" mask="url(#onGreen)"><use xlink:href="#white" filter="url(#contact)"/></g>
+  <use xlink:href="#white" filter="url(#shade)"/>
+  <g clip-path="url(#front)">
+    <g mask="url(#onWhite)"><use xlink:href="#green" filter="url(#contact)"/></g>
+    <use xlink:href="#green" filter="url(#shade)"/>
+  </g>
+</g>
+</svg>

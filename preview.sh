@@ -2,8 +2,8 @@
 set -eu
 cd "${0:A:h}"
 mkdir -p .build
-sed '/^@main struct DuoLinkApp/,/^}/d' Sources/DuoLink/App.swift > .build/PreviewShell.swift
-swiftc -parse-as-library -module-cache-path "$PWD/.build/localcache" .build/PreviewShell.swift Sources/DuoLink/{AppText,Preferences,Engine,Storage,Scan,Maintenance,Store,Settings,SystemIntegration,Model,Query,Creation,History}.swift Tests/Preview.swift -o .build/Preview
+sed '/^@main struct DuoLinnkApp/,/^}/d' Sources/DuoLinnk/App.swift > .build/PreviewShell.swift
+swiftc -parse-as-library -module-cache-path "$PWD/.build/localcache" .build/PreviewShell.swift Sources/DuoLinnk/{AppText,Preferences,Engine,Storage,Scan,Maintenance,Store,Settings,SystemIntegration,Model,Query,Creation,History}.swift Tests/Preview.swift -o .build/Preview
 folder=$(mktemp -d /private/tmp/DuoPreview.XXXXXXXX)
 echo "$folder"
 bundle="$folder/Preview.app/Contents"
@@ -14,6 +14,6 @@ cp Info.plist "$bundle/"
 plutil -replace NSServices -json "[]" "$bundle/Info.plist"
 plutil -replace CFBundleDocumentTypes -json "[]" "$bundle/Info.plist"
 plutil -replace CFBundleExecutable -string Preview "$bundle/Info.plist"
-plutil -replace CFBundleIdentifier -string com.7s8x.DuoLink.preview "$bundle/Info.plist"
+plutil -replace CFBundleIdentifier -string com.7s8x.DuoLinnk.preview "$bundle/Info.plist"
 "$bundle/MacOS/Preview" "$folder"
 for n in {0..27}; do sips -Z 880 "$folder/$n.png" --out "$folder/p$n.png" >/dev/null; done

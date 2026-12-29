@@ -179,7 +179,7 @@
 "在 Finder 中右键选择「服务」" = "Right-click in Finder and choose Services";
 "选中文件或文件夹后使用。添加来源或选择目标只会预检，不会直接创建硬链接。" = "Select files or folders first. Adding sources or a destination only prepares a preview.";
 "Finder" = "Finder";
-"若未显示，请打开系统设置 → 键盘 → 键盘快捷键 → 服务，检查 DuoLink 项目。" = "Enable or disable each DuoLink service in System Settings → Keyboard → Keyboard Shortcuts → Services.";
+"若未显示，请打开系统设置 → 键盘 → 键盘快捷键 → 服务，检查 DuoLinnk 项目。" = "Enable or disable each DuoLinnk service in System Settings → Keyboard → Keyboard Shortcuts → Services.";
 "打开键盘设置…" = "Open Keyboard Settings…";
 "把多个文件拖到 Dock 图标可一起查询。" = "Drop multiple files on the Dock icon to search together.";
 "后台任务完成时通知" = "Notify when background tasks finish";
@@ -280,7 +280,7 @@
 "状态已变化，未开始补链。请重新核验" = "The selection has changed. Verify again before repairing";
 "预览已过期，请重新核验" = "Preview expired. Verify again.";
 "核验任务" = "Verifying job";
-"任务未完成，请打开应用查看详情。" = "Task incomplete. Open DuoLink for details.";
+"任务未完成，请打开应用查看详情。" = "Task incomplete. Open DuoLinnk for details.";
 "正在查询…" = "Searching…";
 "查询完成 · %lld 个文件" = "Search complete · Files: %lld";
 "正在预检…" = "Checking destinations…";
@@ -315,12 +315,12 @@
 "文件名无法解码" = "Could not decode the filename";
 "整理 %lld 项查询结果…" = "Organizing results: %lld…";
 "简体中文" = "Simplified Chinese";
-"通知未获授权，请在系统设置中检查 DuoLink 的通知权限。" = "Notifications are disabled. Check DuoLink permissions in System Settings.";
+"通知未获授权，请在系统设置中检查 DuoLinnk 的通知权限。" = "Notifications are disabled. Check DuoLinnk permissions in System Settings.";
 "没有可导入的新任务。" = "No new jobs to import.";
 "已导出历史备份。" = "History backup exported.";
 "未找到可识别的正式版本，请检查仓库地址和版本标签。" = "No valid release found. Check the repository and version tag.";
 "发现新版本" = "Update available";
-"已是最新版本。" = "DuoLink is up to date.";
+"已是最新版本。" = "DuoLinnk is up to date.";
 "目标卷只读或目录不可写" = "The destination is read-only or you cannot write to it.";
 "目标卷报告不支持硬链接，请在设置中检查存储兼容性" = "This volume reports no hard link support. Check Storage in Settings.";
 "目录不可用，请检查挂载和访问权限" = "Folder unavailable. Check the mount and permissions.";
@@ -346,8 +346,8 @@
 "请选择一个目标文件夹。" = "Select one destination folder.";
 "来源只支持普通文件和文件夹。" = "Only regular files and folders can be sources.";
 "任务正在进行，请在结束后重试。" = "A task is running. Try again when it finishes.";
-"未知 DuoLink 操作" = "Unknown DuoLink action";
-"DuoLink 仍在处理任务" = "DuoLink is still working";
+"未知 DuoLinnk 操作" = "Unknown DuoLinnk action";
+"DuoLinnk 仍在处理任务" = "DuoLinnk is still working";
 "继续等待，或取消任务并在保存结果后退出。已建硬链接会保留。" = "Wait for the task or cancel it and quit after saving. Existing links will be kept.";
 "继续运行" = "Keep Running";
 "取消任务并退出" = "Cancel Task and Quit";

@@ -1,10 +1,12 @@
-# DuoLink for macOS
+<img src="Artwork/DuoLinnk.png" width="96" alt="DuoLinnk">
+
+# DuoLinnk for macOS
 
 递归创建硬链接，查找同一文件的多个路径，核验并补建缺失的链接。
 
 Native macOS hard link manager with recursive creation, path lookup and history verification. Available in English and Simplified Chinese.
 
-**v0.9.0 发布候选版** · macOS 13+ · Apple 芯片和 Intel · SwiftUI + AppKit · [MIT](LICENSE)
+**[v0.9.1 预发布版](https://github.com/7s8x/DuoLinnk/releases/tag/v0.9.1)** · macOS 13+ · Apple 芯片和 Intel · SwiftUI + AppKit · [MIT](LICENSE)
 
 ![查询文件的链接数和已定位路径](docs/images/query.png)
 
@@ -22,6 +24,8 @@ Native macOS hard link manager with recursive creation, path lookup and history 
 
 ## 安装与构建
 
+DuoLink 自 v0.9.1 起更名为 DuoLinnk。升级前请退出旧版，两个版本共用设置和历史库，无需手动迁移。
+
 候选包使用本机临时签名，尚未通过 Apple 公证。macOS 可能阻止打开下载的应用。建议使用带 Swift 5.9 或更高版本及 macOS SDK 的开发工具，在源码根目录构建。
 
 ```sh
@@ -29,7 +33,7 @@ zsh test.sh
 zsh package.sh
 ```
 
-首次构建生成 `dist/DuoLink.app`。以后请查看脚本输出的路径。需要双架构时执行 `zsh package.sh --universal`。无需第三方依赖。首次使用请选独立样本目录。
+首次构建生成 `dist/DuoLinnk.app`。以后请查看脚本输出的路径。需要双架构时执行 `zsh package.sh --universal`。无需第三方依赖。首次使用请选独立样本目录。
 
 ## 数据和兼容性
 

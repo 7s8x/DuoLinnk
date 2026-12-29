@@ -10,7 +10,7 @@ import Foundation
             if args.count == 4 {
                 try check.test(folder:args[3])
                 print("PASS · linkat, device, inode, nlink=2")
-            } else if check.root.lastPathComponent.hasPrefix("DuoLink-Test-") {
+            } else if check.root.lastPathComponent.hasPrefix("DuoLinnk-Test-") {
                 let files = ["sample.txt","linked.txt"].map{ check.root.appendingPathComponent($0,isDirectory:false) }
                 let report = Engine().report(files,deep:false,scopes:[])
                 guard report.stats.multi == 1, report.stats.paths == 2, report.stats.warnings == 0,

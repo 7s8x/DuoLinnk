@@ -73,7 +73,7 @@ enum CompletionNotice {
     @MainActor static func send(_ model:Model,_ text:String) {
         guard model.prefs.notify == true,!NSApp.isActive else {return}
         let content = UNMutableNotificationContent()
-        content.title = "DuoLink"
+        content.title = "DuoLinnk"
         content.body = model.ui.message(text)
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier:UUID().uuidString,content:content,trigger:nil)) { error in
             if error != nil {Task { @MainActor in NSApp.requestUserAttention(.informationalRequest) }}
@@ -104,7 +104,7 @@ enum CompletionNotice {
 
     @objc(duoLinkSelection:userData:error:)
     func duoLinkSelection(_ board:NSPasteboard,userData:String?,error out:AutoreleasingUnsafeMutablePointer<NSString?>) {
-        guard let action = FinderAction(rawValue:userData ?? "") else {out.pointee=model.ui("未知 DuoLink 操作") as NSString;return}
+        guard let action = FinderAction(rawValue:userData ?? "") else {out.pointee=model.ui("未知 DuoLinnk 操作") as NSString;return}
         do {
             try model.receive(action,urls:FinderAction.files(board))
             bringForward()
@@ -130,7 +130,7 @@ enum CompletionNotice {
     func applicationShouldTerminate(_ sender:NSApplication) -> NSApplication.TerminateReply {
         guard model.running else {return .terminateNow}
         let alert = NSAlert()
-        alert.messageText = model.ui("DuoLink 仍在处理任务")
+        alert.messageText = model.ui("DuoLinnk 仍在处理任务")
         alert.informativeText = model.ui("继续等待，或取消任务并在保存结果后退出。已建硬链接会保留。")
         alert.addButton(withTitle:model.ui("继续运行"))
         alert.addButton(withTitle:model.ui("取消任务并退出"))

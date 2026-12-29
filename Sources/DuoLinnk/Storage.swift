@@ -60,7 +60,7 @@ struct StorageCheck {
 
     // Test only inside a newly created directory. Never reuse or remove existing paths.
     func test(folder: String) throws {
-        guard folder.hasPrefix("DuoLink-Test-"), UUID(uuidString:String(folder.dropFirst("DuoLink-Test-".count))) != nil,
+        guard folder.hasPrefix("DuoLinnk-Test-"), UUID(uuidString:String(folder.dropFirst("DuoLinnk-Test-".count))) != nil,
               !folder.contains("/"), !folder.utf8.contains(0) else {throw Failure("测试目录名称无效")}
         let fresh = try Self.inspect(root)
         guard fresh.identity == identity, fresh.uuid == uuid else {throw Failure("目录或卷已变化，请重新检查")}

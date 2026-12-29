@@ -167,7 +167,7 @@ import Combine
     }
     func export() {
         let p = NSSavePanel()
-        p.nameFieldStringValue = "DuoLink.csv"
+        p.nameFieldStringValue = "DuoLinnk.csv"
         p.message = ui("报告包含本地路径，请谨慎分享。")
         if p.runModal() == .OK, let u = p.url {
             guard fact(u) == nil else { self.error = "请选择新的文件名，避免覆盖已有文件。"; return }

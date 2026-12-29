@@ -12,7 +12,7 @@ struct PreferencesView:View {
     @State private var release:URL?
     private let names = ["通用","创建","查询","历史","Finder","存储兼容性","关于"]
     private let icons = ["gearshape","plus.circle","magnifyingglass","clock.arrow.circlepath","macwindow","externaldrive","info.circle"]
-    var version:String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.9.0" }
+    var version:String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.9.1" }
     struct Review:Identifiable {
         let id = UUID()
         let importing:Bool
@@ -23,7 +23,7 @@ struct PreferencesView:View {
             VStack(alignment:.leading,spacing:5) {
                 HStack(spacing:9) {
                     Image(nsImage:NSApp.applicationIconImage).resizable().frame(width:34,height:34)
-                    Text("DuoLink").font(.system(size:17,weight:.semibold))
+                    Text("DuoLinnk").font(.system(size:17,weight:.semibold))
                 }.padding(.leading,6).padding(.bottom,19)
                 ForEach(names.indices,id:\.self) { i in
                     if i == 6 { Divider().padding(.vertical,7) }
@@ -68,7 +68,7 @@ struct PreferencesView:View {
                 }.font(.caption).foregroundStyle(.secondary).padding(.horizontal,22).padding(.vertical,12)
             }
         }.frame(width:760,height:520).background(Color(nsColor:.windowBackgroundColor))
-        .alert("DuoLink",isPresented:Binding(get:{!message.isEmpty},set:{if !$0 {message=""}})){Button(m.ui("好")){message=""}} message:{Text(m.ui.message(message))}
+        .alert("DuoLinnk",isPresented:Binding(get:{!message.isEmpty},set:{if !$0 {message=""}})){Button(m.ui("好")){message=""}} message:{Text(m.ui.message(message))}
         .sheet(item:$review) { item in
             VStack(alignment:.leading,spacing:15) {
                 Text(item.importing ? LocalizedStringKey("导入历史记录"):LocalizedStringKey("移除到期记录")).font(.title2.bold())
@@ -111,7 +111,7 @@ struct PreferencesView:View {
                     do {
                         let allowed = try await CompletionNotice.authorize()
                         m.prefs.notify = allowed
-                        if !allowed {message="通知未获授权，请在系统设置中检查 DuoLink 的通知权限。"}
+                        if !allowed {message="通知未获授权，请在系统设置中检查 DuoLinnk 的通知权限。"}
                     } catch {message=error.localizedDescription}
                 }
             }))
@@ -189,7 +189,7 @@ struct PreferencesView:View {
         } header:{Text("在 Finder 中右键选择「服务」")}
           footer:{Text("选中文件或文件夹后使用。添加来源或选择目标只会预检，不会直接创建硬链接。")}
         Section {
-            Text("若未显示，请打开系统设置 → 键盘 → 键盘快捷键 → 服务，检查 DuoLink 项目。")
+            Text("若未显示，请打开系统设置 → 键盘 → 键盘快捷键 → 服务，检查 DuoLinnk 项目。")
             Button("打开键盘设置…") {
                 NSWorkspace.shared.open(URL(string:"x-apple.systempreferences:com.apple.Keyboard-Settings.extension")!)
             }
@@ -199,11 +199,11 @@ struct PreferencesView:View {
         HStack(spacing:15) {
             Image(nsImage:NSApp.applicationIconImage).resizable().frame(width:68,height:68)
             VStack(alignment:.leading,spacing:5) {
-                Text("DuoLink").font(.title.bold())
+                Text("DuoLinnk").font(.title.bold())
                 Text("macOS · v"+version).foregroundStyle(.secondary)
             }
             Spacer()
-            Link("GitHub ↗",destination:URL(string:"https://github.com/7s8x")!)
+            Link("GitHub ↗",destination:URL(string:"https://github.com/7s8x/DuoLinnk")!)
         }
         Section {
             TextField("GitHub 发布仓库",text:$m.prefs.repository,prompt:Text("owner/repository")).disabled(checking)
@@ -229,7 +229,7 @@ struct PreferencesView:View {
     }
     func exportBackup() {
         let p = NSSavePanel()
-        p.nameFieldStringValue = "DuoLink-history.json"
+        p.nameFieldStringValue = "DuoLinnk-history.json"
         p.allowedContentTypes = [.json]
         guard p.runModal() == .OK,let url = p.url else {return}
         do {try Archive(jobs:m.persisted).encode().write(to:url,options:.withoutOverwriting);message="已导出历史备份。"}
@@ -257,7 +257,7 @@ struct PreferencesView:View {
             defer {checking=false}
             do {
                 var request = URLRequest(url:url,timeoutInterval:12)
-                request.setValue("DuoLink-macOS",forHTTPHeaderField:"User-Agent")
+                request.setValue("DuoLinnk-macOS",forHTTPHeaderField:"User-Agent")
                 let (data,response) = try await URLSession(configuration:.ephemeral).data(for:request)
                 guard (response as? HTTPURLResponse)?.statusCode == 200,
                       let json = try JSONSerialization.jsonObject(with:data) as? [String:Any],
@@ -309,7 +309,7 @@ private struct StoragePanel: View {
           footer: {Text("只读取目录和卷信息。共享权限与同步服务可能限制实际操作。")}
         Section {
             Button("测试硬链接…") {
-                folder = "DuoLink-Test-" + UUID().uuidString
+                folder = "DuoLinnk-Test-" + UUID().uuidString
                 confirm = true
             }.disabled(busy || check?.writable != true)
             .alert(ui("确认创建测试样本？"),isPresented:$confirm) {

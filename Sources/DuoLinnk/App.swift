@@ -3,13 +3,13 @@ import UniformTypeIdentifiers
 
 let tabs = ["查询","创建","历史"]
 let symbols = ["magnifyingglass","plus.circle","clock.arrow.circlepath"]
-@main struct DuoLinkApp: App {
+@main struct DuoLinnkApp: App {
     @NSApplicationDelegateAdaptor(SystemBridge.self) var bridge
     @Environment(\.openWindow) private var openWindow
     @StateObject var model = Model.shared
     @AppStorage("theme") var theme = 0
     var body: some Scene {
-        Window("DuoLink",id:"main") {
+        Window("DuoLinnk",id:"main") {
             Shell(m:model)
                 .environment(\.locale,model.prefs.locale)
                 .preferredColorScheme(theme == 0 ? nil : theme == 1 ? .light : .dark)
@@ -116,7 +116,7 @@ struct Shell:View {
                 VStack(alignment:.leading,spacing:5) {
                     HStack {
                         Image(nsImage:NSApplication.shared.applicationIconImage).resizable().frame(width:48,height:48)
-                        Text("DuoLink").font(.system(size:23,weight:.bold))
+                        Text("DuoLinnk").font(.system(size:23,weight:.bold))
                     }.padding(.bottom,28)
                     Text("工作区").font(.caption.bold()).foregroundStyle(.secondary).padding(.leading,14)
                     ForEach(0..<3,id:\.self) { i in
@@ -170,7 +170,7 @@ struct Shell:View {
                 .accessibilityLabel(m.ui(sidebar ? "收起侧边栏" : "展开侧边栏"))
             }
         }
-        .alert("DuoLink",isPresented:Binding(get:{!m.error.isEmpty},set:{if !$0 {m.error = ""}})) { Button(m.ui("好")){m.error = ""} } message:{Text(m.ui.message(m.error))}
+        .alert("DuoLinnk",isPresented:Binding(get:{!m.error.isEmpty},set:{if !$0 {m.error = ""}})) { Button(m.ui("好")){m.error = ""} } message:{Text(m.ui.message(m.error))}
     }
 }
 extension View {
