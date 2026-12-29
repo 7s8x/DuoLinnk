@@ -1,0 +1,26 @@
+name: macOS checks
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    name: DuoLinnk macOS
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Validate app metadata and translations
+        run: plutil -lint Info.plist Resources/*/*.strings
+      - name: Build app
+        run: swift build
+      - name: Run filesystem and localization tests
+        run: zsh test.sh
