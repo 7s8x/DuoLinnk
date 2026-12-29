@@ -30,7 +30,7 @@ jobs:
         run: |
           plutil -lint Info.plist Resources/*/*.strings
           swift build
-          lipo -verify_arch x86_64 .build/debug/DuoLinnk
+          lipo .build/debug/DuoLinnk -verify_arch x86_64
       - name: Test filesystem and localization
         run: zsh test.sh
       - name: Check Finder service handlers and Dock menu
@@ -49,7 +49,7 @@ jobs:
           codesign --verify --strict --all-architectures --verbose=2 DuoLinnk.app
           test "$(plutil -extract CFBundleShortVersionString raw DuoLinnk.app/Contents/Info.plist)" = 0.9.1
           binary=DuoLinnk.app/Contents/MacOS/DuoLinnk
-          lipo -verify_arch x86_64 arm64 "$binary"
+          lipo "$binary" -verify_arch x86_64 arm64
           "$binary" &
           pid=$!
           sleep 8
