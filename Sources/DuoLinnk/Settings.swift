@@ -22,7 +22,7 @@ struct PreferencesView:View {
         HStack(spacing:0) {
             VStack(alignment:.leading,spacing:5) {
                 HStack(spacing:9) {
-                    Image(nsImage:NSApp.applicationIconImage).resizable().frame(width:34,height:34)
+                    BrandIcon(size:34)
                     Text("DuoLinnk").font(.system(size:17,weight:.semibold))
                 }.padding(.leading,6).padding(.bottom,19)
                 ForEach(names.indices,id:\.self) { i in
@@ -197,7 +197,7 @@ struct PreferencesView:View {
     }
     @ViewBuilder var about:some View {
         HStack(spacing:15) {
-            Image(nsImage:NSApp.applicationIconImage).resizable().frame(width:68,height:68)
+            BrandIcon(size:68)
             VStack(alignment:.leading,spacing:5) {
                 Text("DuoLinnk").font(.title.bold())
                 Text("macOS · v"+version).foregroundStyle(.secondary)

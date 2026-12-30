@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1024" height="1024" viewBox="0 0 1024 1024">
+<title>DuoLinnk · Eyebrow Mark</title>
+<desc>Two names, one file. Midpoint bridge monogram.</desc>
+<defs>
+<path id="tile" d="M512 87 C725 87 824 87 884 147 C944 207 937 300 937 512 C937 724 944 817 884 877 C824 937 725 937 512 937 C299 937 200 937 140 877 C80 817 87 724 87 512 C87 300 80 207 140 147 C200 87 299 87 512 87 Z"/>
+<linearGradient id="bg" x1="0" y1="0" x2=".88" y2="1"><stop stop-color="#28485F"/><stop offset=".5" stop-color="#122B40"/><stop offset="1" stop-color="#081827"/></linearGradient>
+<linearGradient id="edge" x1=".1" y1="0" x2=".64" y2="1"><stop stop-color="#86ACBB"/><stop offset=".32" stop-color="#395F75"/><stop offset="1" stop-color="#051524"/></linearGradient>
+<radialGradient id="light" cx=".1" cy=".02" r=".64"><stop stop-color="#C2F1FF" stop-opacity=".11"/><stop offset="1" stop-color="#BDEAFF" stop-opacity="0"/></radialGradient>
+<radialGradient id="glow" cx=".50" cy=".64" r=".51"><stop stop-color="#1BB199" stop-opacity=".19"/><stop offset="1" stop-color="#159988" stop-opacity="0"/></radialGradient>
+<linearGradient id="mint" gradientUnits="userSpaceOnUse" x1="444" y1="485" x2="555" y2="651"><stop stop-color="#88FFCF"/><stop offset="1" stop-color="#37D3D1"/></linearGradient>
+<g id="letters"><g transform="translate(512 512) scale(1.84 2.06) translate(-512 -564)"><path fill="url(#mint)" d="M338 644V489H378V510Q387 484 425 484C464 484 482 509 482 550V562q0 6 6 6H536q6 0 6 -6V489H582V510Q591 484 629 484C668 484 686 509 686 550V644H643V555C643 530 637 520 616 520C594 520 585 531 585 559V644H542V604q0 -6 -6 -6H488q-6 0 -6 6V644H439V555C439 530 433 520 412 520C390 520 381 531 381 559V644Z"/></g></g>
+<filter id="shadow" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur in="SourceAlpha" stdDeviation="5"/></filter>
+</defs>
+<use xlink:href="#tile" fill="#061323" y="5"/>
+<use xlink:href="#tile" fill="url(#bg)" stroke="url(#edge)" stroke-width="4"/>
+<use xlink:href="#tile" fill="url(#light)"/>
+<use xlink:href="#tile" fill="url(#glow)"/>
+
+<use xlink:href="#letters"/>
+</svg>

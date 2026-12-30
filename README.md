@@ -1,6 +1,8 @@
-<img src="Artwork/DuoLinnk.png" width="96" alt="DuoLinnk">
+<img src="Artwork/DuoLinnk.png" width="128" alt="DuoLinnk">
 
 # DuoLinnk for macOS
+
+**两个名字，同一个文件。** · Two names, one file.
 
 递归创建硬链接，查找同一文件的多个路径，核验历史任务并补建缺失链接。
 
