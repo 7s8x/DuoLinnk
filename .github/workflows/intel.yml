@@ -37,17 +37,43 @@ jobs:
         run: zsh integration.sh
       - name: Render sample windows
         run: zsh preview.sh
-      - name: Smoke test the published v0.9.1 Universal app
+      - name: Resolve the latest stable Universal release
+        id: stable
         shell: bash
-        working-directory: ${{ runner.temp }}
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          zip=DuoLinnk-0.9.1-macOS-Universal.zip
-          curl --fail --location --retry 2 --max-time 120 -o "$zip" "https://github.com/7s8x/DuoLinnk/releases/download/v0.9.1/$zip"
-          echo "73a11bc2477a5b5762b2dda70adfc79f520c89ea7991e2ffe689280fcd64dc2b  $zip" | shasum -a 256 -c -
+          release=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest")
+          tag=$(jq -er 'select(.draft == false and .prerelease == false) | .tag_name' <<< "$release")
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+          version=${tag#v}
+          zip="DuoLinnk-$version-macOS-Universal.zip"
+          digest=$(jq -er --arg name "$zip" '
+            [.assets[] | select(.name == $name and .state == "uploaded")] |
+            select(length == 1) | .[0].digest' <<< "$release")
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || exit 1
+          echo "Selected $tag ($zip)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "sha256=${digest#sha256:}" >> "$GITHUB_OUTPUT"
+      - name: Verify and launch the published Universal app
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        env:
+          VERSION: ${{ steps.stable.outputs.version }}
+          SHA256: ${{ steps.stable.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          cd "$(mktemp -d "$RUNNER_TEMP/duolinnk.XXXXXXXX")"
+          zip="DuoLinnk-$VERSION-macOS-Universal.zip"
+          curl --fail --location --retry 2 --max-time 120 -o "$zip" \
+            "https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION/$zip"
+          echo "$SHA256  $zip" | shasum -a 256 -c -
           ditto -x -k "$zip" .
           codesign --verify --strict --all-architectures --verbose=2 DuoLinnk.app
-          test "$(plutil -extract CFBundleShortVersionString raw DuoLinnk.app/Contents/Info.plist)" = 0.9.1
+          plist=DuoLinnk.app/Contents/Info.plist
+          test "$(plutil -extract CFBundleShortVersionString raw "$plist")" = "$VERSION"
+          test "$(plutil -extract CFBundleIdentifier raw "$plist")" = com.7s8x.DuoLink
           binary=DuoLinnk.app/Contents/MacOS/DuoLinnk
           lipo "$binary" -verify_arch x86_64 arm64
           "$binary" &

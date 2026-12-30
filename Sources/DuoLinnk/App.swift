@@ -1,6 +1,18 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+// Select the artwork by layout size, independent of display scale or Dock cache.
+@MainActor struct BrandIcon: View {
+    let size: CGFloat
+    var body: some View {
+        let name = size <= 48 ? "DuoLinnk-Mark" : "DuoLinnk-Compact"
+        let icon = Bundle.main.url(forResource:name,withExtension:"png").flatMap { NSImage(contentsOf:$0) }
+        Image(nsImage:icon ?? NSApp.applicationIconImage)
+            .resizable().interpolation(.high).frame(width:size,height:size)
+            .accessibilityHidden(true)
+    }
+}
+
 let tabs = ["查询","创建","历史"]
 let symbols = ["magnifyingglass","plus.circle","clock.arrow.circlepath"]
 @main struct DuoLinnkApp: App {
@@ -115,7 +127,7 @@ struct Shell:View {
             if sidebar {
                 VStack(alignment:.leading,spacing:5) {
                     HStack {
-                        Image(nsImage:NSApplication.shared.applicationIconImage).resizable().frame(width:48,height:48)
+                        BrandIcon(size:48)
                         Text("DuoLinnk").font(.system(size:23,weight:.bold))
                     }.padding(.bottom,28)
                     Text("工作区").font(.caption.bold()).foregroundStyle(.secondary).padding(.leading,14)

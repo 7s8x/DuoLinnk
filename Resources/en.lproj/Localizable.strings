@@ -42,7 +42,6 @@
 "GitHub 发布仓库" = "GitHub repository";
 "查看发布页 ↗" = "View release ↗";
 "检查更新" = "Check for Updates";
-"填写 Mac 版公开仓库后，可手动查询 GitHub 最新正式版。不上传本地数据或自动安装。" = "Enter a public Mac repository to check GitHub releases manually. No local data is uploaded and nothing is installed.";
 "导入历史记录" = "Import history";
 "移除到期记录" = "Remove expired jobs";
 "请仅导入可信备份。已有任务会跳过，导入后请重新核验。" = "Only import trusted backups. Existing jobs are skipped. Verify imported jobs again.";
@@ -366,3 +365,10 @@
 "上一个" = "Previous";
 "下一个" = "Next";
 "目标已变化" = "Target changed";
+"仅手动检查正式版。GitHub 可见仓库名和网络信息，不发送文件路径或历史记录。" = "Checks stable releases on request only. GitHub sees the repository and network information, never local paths or history.";
+"隐私说明 ↗" = "Privacy ↗";
+"未找到公开仓库或正式版，请检查仓库名称。" = "No public repository or stable release found. Check the repository name.";
+"GitHub 拒绝请求或已达到频率限制，请稍后重试。" = "GitHub denied the request or its rate limit was reached. Try again later.";
+"暂时无法检查更新，请检查网络后重试。" = "Unable to check for updates. Check your connection and try again.";
+"正在检查…" = "Checking…";
+"请填写公开仓库名，格式为 owner/repository。" = "Enter a public repository as owner/repository.";
