@@ -6,7 +6,7 @@
 
 递归创建硬链接，查找同一文件的多个路径，核验历史任务并补建缺失链接。
 
-**[下载 v1.0.0 通用版](https://github.com/7s8x/DuoLinnk/releases/download/v1.0.0/DuoLinnk-1.0.0-macOS-Universal.zip)** · [发布说明与校验文件](https://github.com/7s8x/DuoLinnk/releases/tag/v1.0.0) · [隐私说明](PRIVACY.md) · [MIT](LICENSE)
+**[下载 v1.0.1 通用版](https://github.com/7s8x/DuoLinnk/releases/download/v1.0.1/DuoLinnk-1.0.1-macOS-Universal.zip)** · [发布说明与校验文件](https://github.com/7s8x/DuoLinnk/releases/tag/v1.0.1) · [隐私说明](PRIVACY.md) · [MIT](LICENSE)
 
 macOS 13+ · Apple 芯片和 Intel 共用一个应用 · 简体中文和英文 · SwiftUI + AppKit
 
@@ -46,12 +46,12 @@ DuoLinnk 使用临时签名，尚未通过 Apple 公证。如果看到下图，�
 
 ## 安装与升级
 
-- 将应用压缩包和同版本的 `SHA256SUMS` 放在同一目录，在该目录执行下方命令（以 v1.0.0 为例，其他版本请替换版本号），确认应用压缩包显示 OK。校验用于检查文件是否完整。
+- 将应用压缩包和同版本的 `SHA256SUMS` 放在同一目录，在该目录执行下方命令（以 v1.0.1 为例，其他版本请替换版本号），确认应用压缩包显示 OK。校验用于检查文件是否完整。
 - 升级前退出旧版，可先导出历史。DuoLink 自 v0.9.1 起更名为 DuoLinnk，沿用原设置和历史库，无需迁移。请勿同时运行两个版本。
 - 在「设置 → 关于」手动检查正式版。不会自动安装。历史默认保留在本机，CSV 和 JSON 可能包含完整路径，分享前请检查。
 
 ```sh
-grep '  DuoLinnk-1.0.0-macOS-Universal.zip$' SHA256SUMS | shasum -a 256 -c -
+grep '  DuoLinnk-1.0.1-macOS-Universal.zip$' SHA256SUMS | shasum -a 256 -c -
 ```
 
 ## 从源码构建
