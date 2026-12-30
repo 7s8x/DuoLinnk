@@ -10,6 +10,24 @@
 
 macOS 13+ · Apple 芯片和 Intel 共用一个应用 · 简体中文和英文 · SwiftUI + AppKit
 
+<!-- duolinnk-first-open:start -->
+## 首次安装与打开
+
+从 [DuoLinnk 发布页](https://github.com/7s8x/DuoLinnk/releases) 下载文件名以 `-macOS-Universal.zip` 结尾的应用压缩包和同版本的 `SHA256SUMS`。[核对压缩包的 SHA-256](#安装与升级) 后，解压并将 `DuoLinnk.app` 拖到「应用程序」，双击打开。
+
+DuoLinnk 使用临时签名，尚未通过 Apple 公证。如果看到下图，先点左侧的 **「完成」**，保留应用。
+
+![macOS 提示未打开 DuoLinnk，请点左侧的完成](docs/images/first-open.png)
+
+仅在确认来源可信、校验值一致且看到上图提示时，按以下步骤操作。
+
+1. 打开 ** → 系统设置 → 隐私与安全性**，向下滚动到 **「安全性」**。
+2. 找到提到 **DuoLinnk** 的提示，点 **「仍要打开」**。按钮通常只保留约一小时。若已超时，再双击一次应用，点「完成」后返回这里。
+3. 按系统提示验证身份并确认打开。以后通常可以直接双击启动。
+
+如果系统提示应用已损坏或含有恶意软件，请停止安装。无需关闭 Mac 的安全保护。参考 [Apple 官方指南](https://support.apple.com/zh-cn/102445)。
+<!-- duolinnk-first-open:end -->
+
 > **硬链接共享文件内容，不能代替备份。** 从任一路径原地修改文件，其他关联路径也会看到变化。编辑器以新文件替换保存时可能解除关联。建议先在样本目录试用。
 
 ![查询文件的链接数和已定位路径](docs/images/query.png)
@@ -28,8 +46,7 @@ macOS 13+ · Apple 芯片和 Intel 共用一个应用 · 简体中文和英文 �
 
 ## 安装与升级
 
-- 下载 Universal ZIP，解压得到 `DuoLinnk.app`。发行包采用本机临时签名，未经 Developer ID 签名和 Apple 公证。macOS 可能阻止打开，遇到拦截时可从源码构建。
-- 下载同一版本的 `SHA256SUMS` 后，在下载目录执行下方命令，确认应用压缩包显示 OK。校验用于检查文件是否完整。
+- 将应用压缩包和同版本的 `SHA256SUMS` 放在同一目录，在该目录执行下方命令（以 v1.0.0 为例，其他版本请替换版本号），确认应用压缩包显示 OK。校验用于检查文件是否完整。
 - 升级前退出旧版，可先导出历史。DuoLink 自 v0.9.1 起更名为 DuoLinnk，沿用原设置和历史库，无需迁移。请勿同时运行两个版本。
 - 在「设置 → 关于」手动检查正式版。不会自动安装。历史默认保留在本机，CSV 和 JSON 可能包含完整路径，分享前请检查。
 
@@ -52,7 +69,7 @@ zsh package.sh
 
 DuoLinnk creates hard links recursively, locates linked paths and repairs missing links from task history. One Universal app supports Intel and Apple silicon on macOS 13 or later. Hard links share content and require the same volume. They do not protect against changes to the file.
 
-The downloadable app is ad hoc signed and has not been notarized by Apple. macOS may block it. To build locally, run the commands above. [Privacy and data handling](PRIVACY.md#english-summary)
+The downloadable app is ad hoc signed and has not been notarized by Apple. If macOS cannot verify the app, click **Done**. Only if you trust the source and have verified the checksum, go to **System Settings → Privacy & Security → Open Anyway** and confirm. To build locally, run the commands above. [Privacy and data handling](PRIVACY.md#english-summary)
 
 [使用指南](docs/使用指南.md) · [测试结果与限制](docs/发布检查.md) · [更新记录](CHANGELOG.md) · [反馈问题](https://github.com/7s8x/DuoLinnk/issues)
 

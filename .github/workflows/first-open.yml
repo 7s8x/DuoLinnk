@@ -1,0 +1,36 @@
+name: Include first-launch instructions
+on:
+  release:
+    types: [published]
+
+jobs:
+  installation:
+    if: github.repository == '7s8x/DuoLinnk'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_ID: ${{ github.event.release.id }}
+    steps:
+      - name: Include the README guide once
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          url="$repo/releases/$RELEASE_ID"
+          gh api "$repo/contents/README.md?ref=main" -H 'Accept: application/vnd.github.raw+json' > readme.md
+          start='<!-- duolinnk-first-open:start -->'
+          end='<!-- duolinnk-first-open:end -->'
+          test "$(grep -Fxc "$start" readme.md)" = 1
+          test "$(grep -Fxc "$end" readme.md)" = 1
+          sed -n "/^$start$/,/^$end$/p" readme.md |
+            sed "s|(docs/images/|(https://raw.githubusercontent.com/$GITHUB_REPOSITORY/main/docs/images/|g; s|(#安装与升级)|(https://github.com/$GITHUB_REPOSITORY#安装与升级)|g" > guide.md
+          grep -Fxq "$end" guide.md
+          grep -Fq 'first-open.png' guide.md
+          gh api "$url" > release.json
+          if jq -e '(.body // "") | contains("## 首次安装与打开") or contains("duolinnk-first-open:start")' release.json >/dev/null; then
+            exit 0
+          fi
+          jq --rawfile guide guide.md '{body: ((.body // "") + "\n\n" + $guide)}' release.json |
+            gh api --method PATCH "$url" --input - --silent
