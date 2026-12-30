@@ -2,7 +2,7 @@ import SwiftUI
 @main struct Preview {
     @MainActor static func main() throws {
         let app = NSApplication.shared
-        app.applicationIconImage = NSImage(contentsOfFile:"Artwork/DuoLinnk.png")
+        app.applicationIconImage = NSImage(contentsOfFile:"Artwork/DuoLinnk.icns")
         let model = Model(load:false)
         let root = URL(fileURLWithPath:CommandLine.arguments[1])
         let fm = FileManager.default

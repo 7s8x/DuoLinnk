@@ -12,7 +12,7 @@ struct PreferencesView:View {
     @State private var release:URL?
     private let names = ["通用","创建","查询","历史","Finder","存储兼容性","关于"]
     private let icons = ["gearshape","plus.circle","magnifyingglass","clock.arrow.circlepath","macwindow","externaldrive","info.circle"]
-    var version:String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.9.1" }
+    var version:String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0" }
     struct Review:Identifiable {
         let id = UUID()
         let importing:Bool
@@ -22,7 +22,7 @@ struct PreferencesView:View {
         HStack(spacing:0) {
             VStack(alignment:.leading,spacing:5) {
                 HStack(spacing:9) {
-                    Image(nsImage:NSApp.applicationIconImage).resizable().frame(width:34,height:34)
+                    BrandIcon(size:34)
                     Text("DuoLinnk").font(.system(size:17,weight:.semibold))
                 }.padding(.leading,6).padding(.bottom,19)
                 ForEach(names.indices,id:\.self) { i in
@@ -197,12 +197,13 @@ struct PreferencesView:View {
     }
     @ViewBuilder var about:some View {
         HStack(spacing:15) {
-            Image(nsImage:NSApp.applicationIconImage).resizable().frame(width:68,height:68)
+            BrandIcon(size:68)
             VStack(alignment:.leading,spacing:5) {
                 Text("DuoLinnk").font(.title.bold())
                 Text("macOS · v"+version).foregroundStyle(.secondary)
             }
             Spacer()
+            Link("隐私说明 ↗",destination:URL(string:"https://github.com/7s8x/DuoLinnk/blob/main/PRIVACY.md")!)
             Link("GitHub ↗",destination:URL(string:"https://github.com/7s8x/DuoLinnk")!)
         }
         Section {
@@ -210,10 +211,10 @@ struct PreferencesView:View {
             HStack {
                 if let release {Link("查看发布页 ↗",destination:release)}
                 Spacer()
-                Button("检查更新"){check()}.disabled(checking || m.prefs.releaseURL == nil)
+                Button(checking ? LocalizedStringKey("正在检查…"):LocalizedStringKey("检查更新")){check()}.disabled(checking || m.prefs.releaseURL == nil)
                 if checking {ProgressView().controlSize(.small)}
             }
-        } footer:{Text("填写 Mac 版公开仓库后，可手动查询 GitHub 最新正式版。不上传本地数据或自动安装。")}
+        } footer:{Text(m.prefs.releaseURL == nil ? LocalizedStringKey("请填写公开仓库名，格式为 owner/repository。"):LocalizedStringKey("仅手动检查正式版。GitHub 可见仓库名和网络信息，不发送文件路径或历史记录。"))}
         .observeValue(m.prefs.repository){_ in release=nil}
     }
 
@@ -230,6 +231,7 @@ struct PreferencesView:View {
     func exportBackup() {
         let p = NSSavePanel()
         p.nameFieldStringValue = "DuoLinnk-history.json"
+        p.message = m.ui("JSON 备份包含本地文件路径和任务明细，不包含文件内容。")
         p.allowedContentTypes = [.json]
         guard p.runModal() == .OK,let url = p.url else {return}
         do {try Archive(jobs:m.persisted).encode().write(to:url,options:.withoutOverwriting);message="已导出历史备份。"}
@@ -258,15 +260,18 @@ struct PreferencesView:View {
             do {
                 var request = URLRequest(url:url,timeoutInterval:12)
                 request.setValue("DuoLinnk-macOS",forHTTPHeaderField:"User-Agent")
-                let (data,response) = try await URLSession(configuration:.ephemeral).data(for:request)
-                guard (response as? HTTPURLResponse)?.statusCode == 200,
-                      let json = try JSONSerialization.jsonObject(with:data) as? [String:Any],
-                      let tag = json["tag_name"] as? String, let remote = Preferences.version(tag) else {
-                    throw Failure("未找到可识别的正式版本，请检查仓库地址和版本标签。")
-                }
+                let session = URLSession(configuration:ReleaseCheck.configuration())
+                defer { session.finishTasksAndInvalidate() }
+                let (data,response) = try await session.data(for:request)
+                let tag = try ReleaseCheck.stableTag(status:(response as? HTTPURLResponse)?.statusCode ?? 0,data:data)
+                guard let remote = Preferences.version(tag), repo == m.prefs.repository else { return }
                 release=URL(string:"https://github.com/"+repo+"/releases/latest")
                 message=local.lexicographicallyPrecedes(remote) ? m.ui("发现新版本")+" "+tag : "已是最新版本。"
-            } catch {message=error.localizedDescription}
+            } catch let failure as Failure {
+                message = failure.localizedDescription
+            } catch {
+                message = "暂时无法检查更新，请检查网络后重试。"
+            }
         }
     }
 }

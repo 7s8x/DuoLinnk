@@ -19,16 +19,11 @@ fi
 app="$PWD/dist/DuoLinnk.app"
 if [[ -e "$app" ]]; then app="$PWD/dist/DuoLinnk-$(date +%Y%m%d-%H%M%S).app"; fi
 mkdir -p "$app/Contents/"{MacOS,Resources}
-icons=$(mktemp -d "$PWD/.build/icons.XXXXXXXX")/DuoLinnk.iconset
-mkdir "$icons"
-for i in 16 32 128 256 512; do
-    sips -z "$i" "$i" Artwork/DuoLinnk.png --out "$icons/icon_${i}x${i}.png" >/dev/null
-    sips -z $((i*2)) $((i*2)) Artwork/DuoLinnk.png --out "$icons/icon_${i}x${i}@2x.png" >/dev/null
-done
-iconutil -c icns "$icons" -o "$app/Contents/Resources/DuoLinnk.icns"
+# Keep the size-specific artwork in the approved multi-resolution icon.
+cp -X Artwork/DuoLinnk{.icns,-Mark.png,-Compact.png} "$app/Contents/Resources/"
 cp -R Resources/en.lproj Resources/zh-Hans.lproj "$app/Contents/Resources/"
 cp Info.plist "$app/Contents/"
-cp LICENSE "$app/Contents/Resources/"
+cp LICENSE PRIVACY.md "$app/Contents/Resources/"
 # Strip local debug paths from the packaged copy before signing.
 strip -S -x -o "$app/Contents/MacOS/DuoLinnk" "$binary"
 if LC_ALL=C grep -aq '/Users/' "$app/Contents/MacOS/DuoLinnk"; then
