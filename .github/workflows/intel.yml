@@ -9,7 +9,12 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    uses: ./.github/workflows/changes.yml
+
   intel:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     name: Native Intel macOS 15
     runs-on: macos-15-intel
     timeout-minutes: 25
