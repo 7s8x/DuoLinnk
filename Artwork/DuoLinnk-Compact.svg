@@ -1,22 +1,21 @@
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1024" height="1024" viewBox="0 0 1024 1024">
-<title>DuoLinnk · Eyebrow Compact</title>
-<desc>Two names, one file. Midpoint bridge monogram.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1024" height="1024" viewBox="0 0 1024 1024"><title>DuoLinnk-Midnight-Mark</title>
 <defs>
 <path id="tile" d="M512 87 C725 87 824 87 884 147 C944 207 937 300 937 512 C937 724 944 817 884 877 C824 937 725 937 512 937 C299 937 200 937 140 877 C80 817 87 724 87 512 C87 300 80 207 140 147 C200 87 299 87 512 87 Z"/>
 <linearGradient id="bg" x1="0" y1="0" x2=".88" y2="1"><stop stop-color="#28485F"/><stop offset=".5" stop-color="#122B40"/><stop offset="1" stop-color="#081827"/></linearGradient>
 <linearGradient id="edge" x1=".1" y1="0" x2=".64" y2="1"><stop stop-color="#86ACBB"/><stop offset=".32" stop-color="#395F75"/><stop offset="1" stop-color="#051524"/></linearGradient>
 <radialGradient id="light" cx=".1" cy=".02" r=".64"><stop stop-color="#C2F1FF" stop-opacity=".11"/><stop offset="1" stop-color="#BDEAFF" stop-opacity="0"/></radialGradient>
 <radialGradient id="glow" cx=".50" cy=".64" r=".51"><stop stop-color="#1BB199" stop-opacity=".19"/><stop offset="1" stop-color="#159988" stop-opacity="0"/></radialGradient>
-<linearGradient id="mint" gradientUnits="userSpaceOnUse" x1="444" y1="485" x2="555" y2="651"><stop stop-color="#88FFCF"/><stop offset="1" stop-color="#37D3D1"/></linearGradient>
-<g id="letters"><g transform="translate(0 23)"><g fill="#B3F9E0" stroke="#B3F9E0" stroke-width="62" transform="translate(512 339) scale(1.57) translate(-512 -340)"><path  d="M573 -30Q424 -30 313.0 45.0Q202 120 141.0 249.0Q80 378 80 540Q80 704 141.5 832.5Q203 961 316.0 1035.5Q429 1110 582 1110Q736 1110 840.5 1035.5Q945 961 999.0 832.0Q1053 703 1053 540Q1053 379 999.0 249.5Q945 120 838.0 45.0Q731 -30 573 -30ZM610 186Q707 186 766.5 230.5Q826 275 853.5 355.0Q881 435 881 540Q881 646 853.5 725.5Q826 805 768.0 849.5Q710 894 618 894Q521 894 458.0 846.5Q395 799 365.0 718.5Q335 638 335 540Q335 441 364.5 360.5Q394 280 455.0 233.0Q516 186 610 186ZM881 0V758H851V1440H1094V0Z" transform="translate(417.9344 371.1812) scale(0.0445703 -0.0445703)"/><path  d="M545 -31Q425 -31 347.0 9.0Q269 49 223.0 111.0Q177 173 155.0 243.0Q133 313 126.5 375.5Q120 438 120 477V1080H364V560Q364 510 371.0 447.5Q378 385 403.5 327.5Q429 270 479.5 233.0Q530 196 616 196Q662 196 707.0 211.0Q752 226 788.5 262.5Q825 299 847.0 363.0Q869 427 869 525L1012 464Q1012 326 958.5 214.0Q905 102 801.0 35.5Q697 -31 545 -31ZM898 0V335H869V1080H1111V0Z" transform="translate(484.0767 371.1812) scale(0.0445703 -0.0445703)"/><path  d="M617 -30Q455 -30 334.0 43.0Q213 116 146.5 244.5Q80 373 80 540Q80 710 148.0 838.0Q216 966 337.0 1038.0Q458 1110 617 1110Q780 1110 901.0 1037.0Q1022 964 1089.0 835.5Q1156 707 1156 540Q1156 372 1088.5 243.5Q1021 115 900.0 42.5Q779 -30 617 -30ZM617 196Q761 196 831.0 292.0Q901 388 901 540Q901 697 830.0 790.5Q759 884 617 884Q520 884 457.5 840.5Q395 797 365.0 719.5Q335 642 335 540Q335 383 406.5 289.5Q478 196 617 196Z" transform="translate(550.9767 371.1812) scale(0.0445703 -0.0445703)"/></g>
-
-<g fill="#F4F8FF" stroke="#F4F8FF" stroke-width="90" stroke-linejoin="round" transform="translate(0 26)"><path  d="M160 0V1470H401V0Z" transform="translate(166.2089 617.7997) scale(0.1393196 -0.1393196)"/><path  d="M160 1244V1465H401V1244ZM160 0V1080H401V0Z" transform="translate(246.5963 617.7997) scale(0.1393196 -0.1393196)"/><path  d="M138 0 140 1440H384V560L779 1080H1080L661 540L1116 0H797L384 520V0Z" transform="translate(680.0194 617.7997) scale(0.1393196 -0.1393196)"/></g><path fill="url(#mint)" d="M336.5 644V489H376.5V510Q385.5 484 423.5 484C462.5 484 480.5 509 480.5 550V564q0 6 6 6H519.5q6 0 6 -6V489H565.5V510Q574.5 484 612.5 484C651.5 484 669.5 509 669.5 550V644H626.5V555C626.5 530 620.5 520 599.5 520C577.5 520 568.5 531 568.5 559V644H525.5V600q0 -6 -6 -6H486.5q-6 0 -6 6V644H437.5V555C437.5 530 431.5 520 410.5 520C388.5 520 379.5 531 379.5 559V644Z"/></g></g>
-<filter id="shadow" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur in="SourceAlpha" stdDeviation="5"/></filter>
+<linearGradient id="mint" x1="0" y1="0" x2=".3" y2="1"><stop stop-color="#88FFCF"/><stop offset="1" stop-color="#37D3D1"/></linearGradient>
 </defs>
 <use xlink:href="#tile" fill="#061323" y="5"/>
 <use xlink:href="#tile" fill="url(#bg)" stroke="url(#edge)" stroke-width="4"/>
-<use xlink:href="#tile" fill="url(#light)"/>
-<use xlink:href="#tile" fill="url(#glow)"/>
-<use xlink:href="#letters" y="5" filter="url(#shadow)" opacity=".23"/>
-<use xlink:href="#letters"/>
+<use xlink:href="#tile" fill="url(#light)"/><use xlink:href="#tile" fill="url(#glow)"/>
+
+<g fill="url(#mint)">
+<path d="M188 307H276V355C302 320 338 300 381 300C447 300 484 350 484 431V724H396V442C396 400 373 383 339 383C301 383 276 410 276 457V724H188Z"/>
+<path d="M540 307H628V355C654 320 690 300 733 300C799 300 836 350 836 431V724H748V442C748 400 725 383 691 383C653 383 628 410 628 457V724H540Z"/>
+<!-- Shared solid bridge: the two names point to the same object. -->
+<rect x="470" y="513" width="84" height="82" rx="15"/>
+</g>
+<rect x="482" y="524" width="60" height="60" rx="11" fill="#F4F8FF"/>
 </svg>
