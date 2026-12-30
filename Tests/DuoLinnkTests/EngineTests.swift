@@ -123,6 +123,22 @@ func XCTAssertThrowsError<T>(_ block:@autoclosure ()throws->T) {
 }
 @main struct Runner {
     static func main() async throws {
+        let config = ReleaseCheck.configuration()
+        XCTAssertTrue(config.urlCredentialStorage == nil && config.urlCache == nil && config.httpCookieStorage == nil && !config.httpShouldSetCookies)
+        let release = #"{"tag_name":"v1.0.0","draft":false,"prerelease":false}"#
+        XCTAssertEqual(try ReleaseCheck.stableTag(status:200,data:Data(release.utf8)),"v1.0.0")
+        for code in [403,404,429,503] {
+            XCTAssertThrowsError(try ReleaseCheck.stableTag(status:code,data:Data(release.utf8)))
+        }
+        for bad in ["{}",release.replacingOccurrences(of:"false",with:"true"),release.replacingOccurrences(of:"1.0.0",with:"1.0.0-beta")] {
+            XCTAssertThrowsError(try ReleaseCheck.stableTag(status:200,data:Data(bad.utf8)))
+        }
+        for name in ["owner/repo?x=1","owner/repo#test","owner/repo/other","owner/repo"+String(UnicodeScalar(10))] {
+            var prefs = Preferences()
+            prefs.repository = name
+            XCTAssertTrue(prefs.releaseURL == nil)
+        }
+        print("PASS private update session, strict repository, stable version and HTTP errors")
         try EngineTests().testLanguages080()
         try EngineTests().testHistory070()
         try EngineTests().testConflicts070()

@@ -28,7 +28,7 @@ done
 iconutil -c icns "$icons" -o "$app/Contents/Resources/DuoLinnk.icns"
 cp -R Resources/en.lproj Resources/zh-Hans.lproj "$app/Contents/Resources/"
 cp Info.plist "$app/Contents/"
-cp LICENSE "$app/Contents/Resources/"
+cp LICENSE PRIVACY.md "$app/Contents/Resources/"
 # Strip local debug paths from the packaged copy before signing.
 strip -S -x -o "$app/Contents/MacOS/DuoLinnk" "$binary"
 if LC_ALL=C grep -aq '/Users/' "$app/Contents/MacOS/DuoLinnk"; then

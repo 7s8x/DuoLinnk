@@ -37,15 +37,47 @@ struct Preferences: Codable,Equatable {
         return jobs.filter{$0.date < cutoff}
     }
     var releaseURL:URL? {
-        guard repository.range(of:"^[A-Za-z0-9_-]+/[A-Za-z0-9_-][A-Za-z0-9._-]*$",options:.regularExpression) != nil else { return nil }
+        guard !repository.contains(where: { $0.isWhitespace }), repository.range(of:"^[A-Za-z0-9_-]+/[A-Za-z0-9_-][A-Za-z0-9._-]*$",options:.regularExpression) != nil else { return nil }
         return URL(string:"https://api.github.com/repos/"+repository+"/releases/latest")
     }
     static func version(_ tag:String) -> [Int]? {
         let raw = tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
         let parts = raw.split(separator:".",omittingEmptySubsequences:false)
+        guard parts.allSatisfy({ $0.allSatisfy { $0.isASCII && $0.isNumber } }) else {return nil}
         let values = parts.compactMap{Int($0)}
         guard values.count == 3,parts.count == 3,values.allSatisfy({$0>=0}) else {return nil}
         return values
+    }
+}
+
+enum ReleaseCheck {
+    static func configuration() -> URLSessionConfiguration {
+        let config = URLSessionConfiguration.ephemeral
+        config.httpCookieStorage = nil
+        config.httpShouldSetCookies = false
+        config.urlCredentialStorage = nil
+        config.urlCache = nil
+        config.timeoutIntervalForResource = 20
+        return config
+    }
+
+    static func stableTag(status:Int, data:Data) throws -> String {
+        switch status {
+        case 404: throw Failure("未找到公开仓库或正式版，请检查仓库名称。")
+        case 403,429: throw Failure("GitHub 拒绝请求或已达到频率限制，请稍后重试。")
+        case 200: break
+        default: throw Failure("暂时无法检查更新，请检查网络后重试。")
+        }
+        struct Release:Decodable {
+            let tag_name:String
+            let draft:Bool
+            let prerelease:Bool
+        }
+        guard let item = try? JSONDecoder().decode(Release.self,from:data),
+              !item.draft, !item.prerelease, Preferences.version(item.tag_name) != nil else {
+            throw Failure("未找到可识别的正式版本，请检查仓库地址和版本标签。")
+        }
+        return item.tag_name
     }
 }
 
