@@ -135,9 +135,15 @@ final class Engine {
     }
 
     func plan(_ sources:[Source], _ dest:URL, skipHidden:Bool = false, stopOnConflict:Bool = false) throws -> Job {
+        try inventory(sources,dest,skipHidden:skipHidden,stopOnConflict:stopOnConflict,links:true)
+    }
+
+    // Shared read-only traversal. Copy plans never enter execute(_:save:).
+    func inventory(_ sources:[Source], _ dest:URL, skipHidden:Bool, stopOnConflict:Bool, links:Bool) throws -> Job {
         guard !sources.isEmpty, let d = fact(dest), d.dir, !d.cloud, access(dest.path,W_OK|X_OK)==0 else { throw Failure("请选择已下载且可写的目标文件夹") }
         let storage = try StorageCheck.inspect(dest)
-        try storage.validateDestination()
+        if links { try storage.validateDestination() }
+        else if !storage.writable {throw Failure("目标卷只读或目录不可写")}
         let destFD = try directory(dest,dev:d.key.dev)
         defer { close(destFD) }
         var job = Job(sources:sources,dest:dest,volumeID:volume(dest),destKey:d.key)
@@ -148,10 +154,20 @@ final class Engine {
             let u = source.url
             guard let f = fact(u) else { throw Failure("来源不可用 · " + u.path) }
             guard !f.cloud else {throw Failure("云端占位项目，请先下载 · " + u.path)}
-            guard f.key.dev == d.key.dev else { throw StorageCheck.error(EXDEV) }
+            guard !links || f.key.dev == d.key.dev else { throw StorageCheck.error(EXDEV) }
             close(try directory(f.dir ? u : u.deletingLastPathComponent(),dev:f.key.dev))
             guard !inside(dest,u), u.path != "/", !source.prefix.hasPrefix("/"), !source.prefix.split(separator:"/").contains("..") else { throw Failure("目标不能位于来源内") }
             guard roots.insert(u.path.lowercased()).inserted else { throw Failure("来源重复") }
+        }
+        // Index each source's ancestors once so multi-selection does not need a pairwise scan.
+        var sourceAncestors = Set<String>()
+        if !links {
+            for source in sources where inside(source.url,dest) {
+                var parent = source.url.deletingLastPathComponent()
+                while parent.path != "/" && sourceAncestors.insert(parent.path.lowercased()).inserted {
+                    parent = parent.deletingLastPathComponent()
+                }
+            }
         }
         for source in sources {
             let u = source.url
@@ -181,6 +197,14 @@ final class Engine {
             }
             let top = base.appendingPathComponent(u.lastPathComponent)
             if inside(top,u) || inside(u,top) { throw Failure("来源和目标重叠") }
+            if !links {
+                if sourceAncestors.contains(top.path.lowercased()) {throw Failure("来源和目标重叠")}
+                var candidate = top
+                while candidate.path != "/" {
+                    if roots.contains(candidate.path.lowercased()) {throw Failure("来源和目标重叠")}
+                    candidate = candidate.deletingLastPathComponent()
+                }
+            }
             var duplicate = false
             var blocked = [URL]()
             walk(u,deep:true,skipHidden:skipHidden) { path, f, reason in
@@ -211,7 +235,7 @@ final class Engine {
     }
 
     // Pin both parents and reject symlinks anywhere along the path.
-    private func directory(_ u:URL,dev:Int32) throws -> Int32 {
+    func directory(_ u:URL,dev:Int32) throws -> Int32 {
         let fd = open(u.path,O_RDONLY|O_DIRECTORY|O_NOFOLLOW_ANY)
         guard fd >= 0 else { throw systemError(u.path) }
         var s = stat()

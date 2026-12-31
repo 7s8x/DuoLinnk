@@ -27,6 +27,10 @@ import Combine
         var seen = Set<String>()
         return (scopes + prefs.folders.map{URL(fileURLWithPath:$0,isDirectory:true)}).filter{seen.insert($0.path).inserted}
     }
+    @Published var copies = CopyWorkspace()
+    var copyGate = CopyGate()
+    var copyScan:Task<Void,Never>?
+    var copyTask:Task<Void,Never>?
     @Published var page = 0
     let focusSearch = PassthroughSubject<Int,Never>()
     @Published var busy = ""

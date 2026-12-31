@@ -123,6 +123,7 @@ func XCTAssertThrowsError<T>(_ block:@autoclosure ()throws->T) {
 }
 @main struct Runner {
     static func main() async throws {
+        try await EngineTests().testCopies()
         let config = ReleaseCheck.configuration()
         XCTAssertTrue(config.urlCredentialStorage == nil && config.urlCache == nil && config.httpCookieStorage == nil && !config.httpShouldSetCookies)
         let release = #"{"tag_name":"v1.0.0","draft":false,"prerelease":false}"#
@@ -544,5 +545,94 @@ extension EngineTests {
         let mapped = [Source(url:single,prefix:"Source/sub")]
         XCTAssertEqual(try engine.plan(mapped,dst).files.first?.result,"上级目录冲突")
         XCTAssertThrowsError(try engine.plan(mapped,dst,stopOnConflict:true))
+    }
+}
+
+extension EngineTests {
+    func testCopies() async throws {
+        XCTAssertEqual(Engine.copyMethod(mode:.smart,cloneAvailable:false,size:42),.native)
+        XCTAssertEqual(Engine.copyMethod(mode:.smart,cloneAvailable:false,size:20*1024*1024),.stream)
+        XCTAssertEqual(Engine.copyMethod(mode:.physical,cloneAvailable:true,size:42),.stream)
+        XCTAssertTrue(Engine.copyMethod(mode:.clone,cloneAvailable:false,size:42) == nil)
+        let src = try dir("copy"), dst = try dir("target")
+        let a = try file("copy/example"), b = try file("copy/conflict")
+        _ = try dir("copy/empty")
+        _ = try dir("target/copy")
+        let dup = try file("target/copy/conflict")
+        try fm.createSymbolicLink(at:src.appendingPathComponent("symlink"),withDestinationURL:a)
+        let p = try engine.planCopy([Source(url:src)],to:dst,mode:.physical)
+        XCTAssertEqual(p.skipped,2)
+        XCTAssertEqual(p.count,1)
+        XCTAssertTrue(!p.fits(0) && p.fits(p.writes))
+        XCTAssertThrowsError(try engine.planCopy([Source(url:src),Source(url:dup)],to:dst,mode:.smart))
+        XCTAssertEqual(p.items.compactMap(\.method),[.stream])
+        let out = dst.appendingPathComponent("copy/example")
+        XCTAssertTrue(fact(out) == nil)
+        let result = try engine.copy(p)
+        XCTAssertEqual(result.finished,1)
+        XCTAssertTrue(fact(dst.appendingPathComponent("copy/empty"))?.dir == true)
+        XCTAssertEqual(try Data(contentsOf:dup),Data("target/copy/conflict".utf8))
+        XCTAssertTrue(fact(a)?.key != fact(out)?.key)
+        XCTAssertEqual(try Data(contentsOf:out),try Data(contentsOf:a))
+        XCTAssertThrowsError(try engine.planCopy([Source(url:src)],to:src,mode:.smart))
+        let clone = try engine.planCopy([Source(url:a)],to:dst,mode:.clone)
+        if clone.ready {
+            XCTAssertEqual(clone.clones,1)
+            let copied = try engine.copy(clone)
+            XCTAssertEqual(copied.finished,1)
+            let copy = dst.appendingPathComponent("example")
+            XCTAssertTrue(fact(copy)?.key != fact(a)?.key)
+            try Data("changed".utf8).write(to:copy)
+            XCTAssertEqual(try Data(contentsOf:a),Data("copy/example".utf8))
+        } else { XCTAssertThrowsError(try engine.copy(clone)) }
+        var native = try engine.planCopy([Source(url:b)],to:dst,mode:.smart)
+        native.items[0].method = .native
+        XCTAssertEqual(try engine.copy(native).finished,1)
+        XCTAssertEqual(try engine.copy(native).failed,1)
+        let changed = try file("changed")
+        let stale = try engine.planCopy([Source(url:changed)],to:dst,mode:.physical)
+        try Data("larger than original".utf8).write(to:changed)
+        XCTAssertEqual(try engine.copy(stale).failed,1)
+        let big = root.appendingPathComponent("big")
+        try Data(repeating:9,count:3*1024*1024).write(to:big)
+        let cancel = try engine.planCopy([Source(url:big)],to:dst,mode:.physical)
+        let run = Task.detached {
+            try Engine().copy(cancel) { _ in withUnsafeCurrentTask { $0?.cancel() } }
+        }
+        let stopped = try await run.value
+        XCTAssertEqual(stopped.finished,0)
+        XCTAssertTrue(try fm.contentsOfDirectory(atPath:dst.path).allSatisfy{!$0.hasSuffix(".partial") && $0 != "big"})
+        let gate = CopyGate()
+        let target = dst.appendingPathComponent("big")
+        let writing = Task.detached {
+            try Engine().copy(cancel,gate:gate) { p in
+                if p.logical > 0 { gate.setPaused(true) }
+            }
+        }
+        // The stream is paused before the exclusive rename.
+        for _ in 0..<500 where !gate.isPaused {try await Task.sleep(nanoseconds:10_000_000)}
+        XCTAssertTrue(gate.isPaused)
+        XCTAssertTrue(fact(target) == nil)
+        try Data("keep".utf8).write(to:target,options:.withoutOverwriting)
+        gate.setPaused(false)
+        let raced = try await writing.value
+        XCTAssertEqual(raced.failed,1)
+        XCTAssertEqual(try Data(contentsOf:target),Data("keep".utf8))
+        let fresh = try dir("fresh")
+        let stream = try engine.planCopy([Source(url:big)],to:fresh,mode:.physical)
+        let complete = try engine.copy(stream)
+        XCTAssertEqual(complete.transferred,Int64(3*1024*1024))
+        XCTAssertEqual(try Data(contentsOf:big),try Data(contentsOf:fresh.appendingPathComponent("big")))
+        let interrupted = try dir("interrupted")
+        let inFlight = try engine.planCopy([Source(url:big)],to:interrupted,mode:.physical)
+        let cancelled = try await Task.detached {
+            try Engine().copy(inFlight) { p in if p.logical > 0 {withUnsafeCurrentTask { $0?.cancel() }} }
+        }.value
+        XCTAssertEqual(cancelled.finished,0)
+        XCTAssertTrue(try fm.contentsOfDirectory(atPath:interrupted.path).isEmpty)
+        try fm.moveItem(at:dst,to:root.appendingPathComponent("elsewhere"))
+        _ = try dir("target")
+        XCTAssertThrowsError(try engine.copy(cancel))
+        print("PASS copy preflight, stream, native, clone availability, collisions, cancellation and stale identities")
     }
 }

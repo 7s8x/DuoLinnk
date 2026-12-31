@@ -10,9 +10,9 @@ struct PreferencesView:View {
     @State private var review:Review?
     @State private var checking = false
     @State private var release:URL?
-    private let names = ["通用","创建","查询","历史","Finder","存储兼容性","关于"]
+    private let names = ["通用","硬链接","查询","历史","Finder","存储兼容性","关于"]
     private let icons = ["gearshape","plus.circle","magnifyingglass","clock.arrow.circlepath","macwindow","externaldrive","info.circle"]
-    var version:String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.1" }
+    var version:String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.1.0" }
     struct Review:Identifiable {
         let id = UUID()
         let importing:Bool
@@ -101,7 +101,7 @@ struct PreferencesView:View {
         }
         Section {
             Picker("默认启动页面",selection:$m.prefs.start) {
-                ForEach(tabs.indices,id:\.self){i in Text(LocalizedStringKey(tabs[i])).tag(i)}
+                ForEach(workspaceOrder,id:\.self){i in Text(LocalizedStringKey(tabs[i])).tag(i)}
             }
         } footer:{Text("从 Finder 打开文件时，始终进入查询页面。")}
         Section {

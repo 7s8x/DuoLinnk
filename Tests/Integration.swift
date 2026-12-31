@@ -47,8 +47,25 @@ import SwiftUI
         precondition(m.inputs.count == 2 && m.report.stats.total == 2)
         let files = try FileManager.default.contentsOfDirectory(atPath:dst.path)
         precondition(files.isEmpty && fact(a)?.count == 1 && fact(b)?.count == 1)
-        precondition(bridge.applicationDockMenu(app)?.items.count == 3)
+        precondition(bridge.applicationDockMenu(app)?.items.count == 4)
         precondition(bridge.applicationShouldTerminate(app) == .terminateNow)
+        precondition(bridge.applicationDockMenu(app)?.items.map(\.tag) == [0,3,1,2])
+        m.copies.destination = dst
+        m.copies.mode = .physical
+        m.addCopies([Source(url:a)])
+        await m.copyScan?.value
+        precondition(m.page == 3 && m.copies.preview?.count == 1 && m.sources.count == 2)
+        m.enqueueCopy()
+        let first = m.copyTask
+        m.copies.preview = try Engine().planCopy([Source(url:b)],to:dst,mode:.physical)
+        m.enqueueCopy()
+        precondition(m.copies.count == 2 && m.copies.showingTransfers)
+        await first?.value
+        await m.copyTask?.value
+        precondition(m.copies.completed.count == 2 && m.copies.completed.allSatisfy{$0.progress.finished == 1})
+        precondition(m.copies.count == 0 && m.jobs.isEmpty)
+        precondition(fact(a)?.key != fact(dst.appendingPathComponent(a.lastPathComponent))?.key)
+        print("PASS independent drafts, Dock ordering, two serial copies and session results")
         m.busy = "test"
         precondition(receive(.destination,[dst]) != nil)
         precondition(m.prefs.notify != true)
