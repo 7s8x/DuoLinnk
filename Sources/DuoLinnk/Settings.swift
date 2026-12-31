@@ -12,7 +12,7 @@ struct PreferencesView:View {
     @State private var release:URL?
     private let names = ["通用","硬链接","查询","历史","Finder","存储兼容性","关于"]
     private let icons = ["gearshape","plus.circle","magnifyingglass","clock.arrow.circlepath","macwindow","externaldrive","info.circle"]
-    var version:String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.2.0" }
+    var version:String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.3.0" }
     struct Review:Identifiable {
         let id = UUID()
         let importing:Bool

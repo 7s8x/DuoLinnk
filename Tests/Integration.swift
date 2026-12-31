@@ -97,6 +97,23 @@ import SwiftUI
         launched.refreshCopyHistory()
         precondition(launched.copyRecords.count == 1 && launched.copies.completed.first?.progress.finished == 1)
         print("PASS copy history reload, selective recovery, strict verification and session-only privacy")
+        try Data("older".utf8).write(to:saved)
+        launched.copies.options = CopyOptions(incremental:true,strict:true)
+        launched.copies.destination = recDest
+        launched.addCopies([Source(url:a)])
+        await launched.copyScan?.value
+        launched.copies.preview?.selectReplacements([saved.path])
+        let revision = launched.copies.preview!.id
+        launched.enqueueCopy()
+        precondition(launched.copies.count == 0)
+        launched.copies.preview?.selectReplacements([])
+        launched.copies.preview?.selectReplacements([saved.path])
+        launched.enqueueCopy(confirmed:revision)
+        precondition(launched.copies.count == 0)
+        launched.enqueueCopy(confirmed:launched.copies.preview!.id)
+        await launched.copyTask?.value
+        precondition(launched.copies.completed.first?.progress.backups.count == 1)
+        print("PASS replacement confirmation scoped to current selection")
         m.busy = "test"
         precondition(receive(.destination,[dst]) != nil)
         precondition(m.prefs.notify != true)

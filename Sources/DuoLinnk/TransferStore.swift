@@ -42,6 +42,8 @@ struct TransferEvent: Codable {
     var completed = false
     var failure:String?
     var attempts = 0
+    var baseline:CopyBaseline?
+    var backup:String?
 }
 
 // A task's immutable manifest is written once. Each file has its own durable checkpoint.
@@ -59,6 +61,7 @@ final class TransferStore {
         PRAGMA synchronous=FULL;
         CREATE TABLE IF NOT EXISTS transfers(id TEXT PRIMARY KEY, summary BLOB NOT NULL, manifest BLOB NOT NULL);
         CREATE TABLE IF NOT EXISTS events(id TEXT, path TEXT, value BLOB NOT NULL, PRIMARY KEY(id,path));
+        CREATE INDEX IF NOT EXISTS events_by_path ON events(path);
         """
         guard sqlite3_exec(db,schema,nil,nil,nil) == SQLITE_OK else {throw Failure("复制历史不可用")}
     }
@@ -115,6 +118,14 @@ final class TransferStore {
             values[String(cString:name)] = try self.decode(stmt,TransferEvent.self)
         }
         return values
+    }
+    func baseline(_ source:URL,_ destination:URL) throws -> CopyBaseline? {
+        var last:TransferEvent?
+        try sql("SELECT value FROM events WHERE path=? ORDER BY rowid DESC LIMIT 1",[destination.path]) {
+            last = try self.decode($0,TransferEvent.self)
+        }
+        guard let e = last, e.completed, e.failure == nil, e.baseline?.source == source.path else {return nil}
+        return e.baseline
     }
     func forget(_ id:UUID) throws {
         try sql("BEGIN IMMEDIATE")
@@ -211,7 +222,9 @@ struct CopyReview {
                 subset.items.append(dir)
                 if dir.status == "目录" {subset.folders += 1}
             } else if let stamp = original.stamp, original.method != nil {
-                subset.items.append(original)
+                var missing = original
+                missing.conflict = nil // Recovery never inherits permission to replace.
+                subset.items.append(missing)
                 subset.count += 1
                 subset.size += stamp.bytes
                 if original.method == .clone {subset.clones += 1} else {subset.writes += stamp.bytes}
@@ -224,7 +237,7 @@ struct CopyReview {
 }
 
 extension Engine {
-    private func checkedHash(_ url:URL, stamp:CopyStamp, gate:CopyGate) throws -> Data {
+    func checkedHash(_ url:URL, stamp:CopyStamp, gate:CopyGate) throws -> Data {
         let fd = open(url.path,O_RDONLY|O_NOFOLLOW_ANY|O_NONBLOCK)
         guard fd >= 0 else {throw CopyIOError(url.path)}
         defer {close(fd)}

@@ -32,6 +32,11 @@ extension Model {
         guard let review = copyReview, copyReviewID == review.plan.id, copies.count == 0 else {return}
         do {
             let p = try review.selection(selected)
+            if let tool = p.rsync {
+                let trusted = RsyncTool.available + [copies.options.rsyncPath].compactMap{$0}
+                guard trusted.contains(where:{URL(fileURLWithPath:$0).resolvingSymlinksInPath().path == tool.path})
+                else {throw Failure("请先在复制页面重新选择可信的 rsync")}
+            }
             copies.queue.append(p)
             copies.showingTransfers = true
             copyReview = nil
@@ -132,6 +137,11 @@ struct CopyHistory:View {
                     Text(String(path.dropFirst(r.plan.dest.path.count))).lineLimit(1).truncationMode(.middle).help(path)
                     Spacer()
                     if let n = r.resumed[path] {Text(bytes(n)).foregroundStyle(.secondary)}
+                    if let backup = r.events[path]?.backup {
+                        Button {NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath:backup)])} label:{
+                            Image(systemName:"folder")
+                        }.help(m.ui("原文件备份")+" · "+backup)
+                    }
                     if let failure = r.events[path]?.failure {Image(systemName:"exclamationmark.triangle").foregroundColor(.attention).help(m.ui.message(failure))}
                     Text(m.ui.message(r.states[path] ?? "")).foregroundColor(r.eligible.contains(path) ? .attention:.primary)
                 }

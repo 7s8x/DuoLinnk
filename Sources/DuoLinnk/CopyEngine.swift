@@ -3,7 +3,7 @@ import Darwin
 import CryptoKit
 
 enum CopyMode: String, Codable, CaseIterable { case smart = "智能复制", physical = "物理复制", clone = "仅 APFS 克隆" }
-enum CopyMethod: String, Codable { case clone = "APFS 克隆", native = "系统复制", stream = "直接读写" }
+enum CopyMethod: String, Codable { case rsync = "rsync"; case clone = "APFS 克隆", native = "系统复制", stream = "直接读写" }
 
 struct CopyStamp: Equatable, Codable {
     let key: Key
@@ -20,12 +20,16 @@ struct CopyItem: Codable {
     var entry: Entry
     var stamp: CopyStamp?
     var method: CopyMethod?
+    var conflict:CopyConflict?
     var status: String
     var skipped: Bool { method == nil && status != "目录" && status != "合并" }
 }
 
 struct CopyPlan: Identifiable, Codable {
     var id = UUID()
+    var options:CopyOptions?
+    var rsync:RsyncTool?
+    var network:Bool?
     var verify = false
     var resume = false
     var retry = false
@@ -52,6 +56,8 @@ struct CopyPlan: Identifiable, Codable {
     var reason: String {
         if let blocked { return blocked }
         if count == 0 { return folders > 0 ? "仅创建空目录结构" : "没有可复制的项目" }
+        if rsync != nil {return "rsync 按文件传输，完成后校验。不支持文件内续传。"}
+        if network == true {return "网络共享 · 大文件分块传输，不自动切换远程协议。"}
         if clones == count { return "同一 APFS 卷，副本可独立修改。同盘副本不能防止磁盘损坏。" }
         if clones > 0 { return "同卷文件采用克隆，其余文件独立写入。" }
         return mode == .physical ? "逐字节复制，不使用克隆或硬链接。" : "普通文件使用系统复制，大文件分块读写。"
@@ -89,6 +95,7 @@ struct CopyProgress {
     var checking = false
     var needsFallback = false
     var notes = [String]()
+    var backups = [String]()
     mutating func note(_ text:String) {
         if notes.count < 100 { notes.append(text) }
     }
@@ -106,18 +113,33 @@ extension Engine {
         (try? FileManager.default.attributesOfFileSystem(forPath:dest.path)[.systemFreeSize] as? NSNumber)?.int64Value
     }
 
-    func planCopy(_ sources:[Source], to dest:URL, mode:CopyMode, attributes:Bool = true, skipHidden:Bool = false) throws -> CopyPlan {
+    func planCopy(_ sources:[Source], to dest:URL, mode:CopyMode, attributes:Bool = true, skipHidden:Bool = false, options:CopyOptions = CopyOptions(), history:TransferStore? = nil) throws -> CopyPlan {
         let tree = try inventory(sources,dest,skipHidden:skipHidden,stopOnConflict:false,links:false)
         var plan = CopyPlan(sources:sources,dest:dest,root:tree.destKey,volumeID:tree.volumeID,
                             mode:mode,attributes:attributes,skipHidden:skipHidden,free:capacity(dest))
+        plan.options = options
+        let storage = try StorageCheck.inspect(dest)
+        var networkDevices = Set<dev_t>()
+        if CopyPolicy.network(storage) {networkDevices.insert(tree.destKey.dev)}
+        var inspected:Set<dev_t> = [tree.destKey.dev]
+        for source in sources {
+            guard let info = fact(source.url), inspected.insert(info.key.dev).inserted else {continue}
+            let folder = info.dir ? source.url : source.url.deletingLastPathComponent()
+            if CopyPolicy.network(try StorageCheck.inspect(folder)) {networkDevices.insert(info.key.dev)}
+        }
+        plan.network = !networkDevices.isEmpty
+        if let executable = options.rsyncPath {
+            guard mode == .smart else {throw Failure("rsync 仅支持智能复制模式")}
+            plan.rsync = try RsyncTool.probe(executable)
+        }
         let apfs = (try? dest.resourceValues(forKeys:[.volumeSupportsFileCloningKey]).volumeSupportsFileCloning) == true
-            && (try? StorageCheck.inspect(dest).format.uppercased().contains("APFS")) == true
+            && storage.format.uppercased().contains("APFS") && !networkDevices.contains(tree.destKey.dev)
         for entry in tree.entries {
             try Task.checkCancellation()
             var item = CopyItem(entry:entry,status:entry.result)
             if entry.result == "目录" { plan.folders += 1 }
             if entry.result == "已关联" { item.status = "同一文件，已跳过" }
-            if entry.result == "待创建" {
+            if entry.result == "待创建" || entry.result == "同名冲突" {
                 var s = stat()
                 guard lstat(entry.src.path,&s) == 0, Fact(s).key == entry.key, Fact(s).file, !Fact(s).cloud
                 else { throw Failure("来源已变化") }
@@ -125,14 +147,18 @@ extension Engine {
                 let clone = same && apfs && !StorageCheck.isSyncPath(dest) && !StorageCheck.isSyncPath(entry.src)
                 item.stamp = CopyStamp(s)
                 if !clone {plan.canClone = false}
-                let method = Self.copyMethod(mode:mode,cloneAvailable:clone,size:s.st_size)
-                if method == nil {
+                let method = CopyPolicy.method(mode,clone:clone,size:s.st_size,network:networkDevices.contains(s.st_dev) || networkDevices.contains(tree.destKey.dev),rsync:plan.rsync != nil)
+                if entry.result == "同名冲突" {
+                    let conflict = try classifyCopy(entry,source:CopyStamp(s),method:method,options:options,history:history,root:plan.root)
+                    item.conflict = conflict
+                    item.status = conflict.classification
+                } else if method == nil {
                     item.status = "不可克隆"
                     plan.blocked = "仅克隆要求所有待复制文件位于同一支持克隆的 APFS 卷。"
                 } else {
                     item.method = method
                     if method == .stream {plan.hasStreams = true}
-                    item.status = "待复制"
+                    item.status = options.incremental ? "新增文件" : "待复制"
                     plan.size += s.st_size
                     if method == .clone { plan.clones += 1 } else { plan.writes += s.st_size }
                     plan.count += 1
@@ -177,7 +203,13 @@ extension Engine {
                 && CopyStamp(current) == stamp && fact(e.src)?.key == stamp.key
         }
         guard unchanged() else {throw Failure("来源已变化")}
-        guard fstatat(to,name,&s,AT_SYMLINK_NOFOLLOW) != 0, errno == ENOENT else {throw Failure("目标已变化")}
+        let replace = item.conflict?.replace == true
+        if replace {
+            guard !plan.recovery, fstatat(to,name,&s,AT_SYMLINK_NOFOLLOW) == 0, Fact(s).file,
+                  !Fact(s).cloud, CopyStamp(s) == item.conflict?.target, Fact(s).key != stamp.key else {throw Failure("目标已变化")}
+        } else {
+            guard fstatat(to,name,&s,AT_SYMLINK_NOFOLLOW) != 0, errno == ENOENT else {throw Failure("目标已变化")}
+        }
         let checkpoint = event.partial
         let temp = checkpoint?.name ?? ".duolinnk-" + UUID().uuidString + ".partial"
         if let cp = checkpoint {
@@ -186,7 +218,10 @@ extension Engine {
                   UUID(uuidString:String(temp.dropFirst(10).dropLast(8))) != nil else {throw Failure("续传文件不匹配")}
         }
         let output: Int32
-        if method == .clone {
+        if method == .rsync {
+            guard let tool = plan.rsync else {throw Failure("rsync 不可用")}
+            output = try tool.stage(source:e.src,parent:path,directory:to,temp:temp,gate:gate)
+        } else if method == .clone {
             guard fclonefileat(input,to,temp,0) == 0 else {
                 if plan.mode == .smart && [ENOTSUP,EXDEV,EINVAL,ENOSYS].contains(errno) {
                     throw Failure("克隆不可用，请改用物理复制并重新预检。")
@@ -217,11 +252,11 @@ extension Engine {
             guard flock(output,LOCK_EX|LOCK_NB) == 0 else {throw CopyIOError(name)}
         }
         switch method {
-        case .clone: break
+        case .clone, .rsync: break
         case .native:
             guard fcopyfile(input,output,nil,copyfile_flags_t(COPYFILE_DATA)) == 0 else {throw CopyIOError(name)}
         case .stream:
-            let durable = plan.resume && store != nil
+            let durable = plan.resume && store != nil && !replace
             var hash = SHA256()
             var offset:Int64 = 0
             if durable && checkpoint == nil && stamp.bytes >= 8*1024*1024 {
@@ -263,9 +298,10 @@ extension Engine {
             guard fsync(output) == 0 else { throw CopyIOError(name) }
         }
         try gate.checkpoint()
-        if plan.verify || event.hash != nil {
+        if plan.verify || replace || method == .rsync || event.hash != nil {
             progress(stamp.bytes,method == .clone ? 0 : stamp.bytes - (checkpoint?.length ?? 0),true)
             let sourceHash = try digest(input,stamp.bytes,gate)
+            guard item.conflict?.sourceHash == nil || item.conflict?.sourceHash == sourceHash else {throw Failure("来源已变化")}
             guard event.hash == nil || event.hash == sourceHash,
                   try digest(output,stamp.bytes,gate) == sourceHash else {throw Failure("SHA-256 校验失败")}
             event.hash = sourceHash
@@ -279,7 +315,19 @@ extension Engine {
                   futimens(output,[s.st_atimespec,s.st_mtimespec]) == 0 else { throw CopyIOError(name) }
         }
         // Exclusive publication is essential even if the destination was absent at preflight.
-        guard renameatx_np(to,temp,to,name,UInt32(RENAME_EXCL)) == 0 else {throw CopyIOError(name)}
+        if let conflict = item.conflict, replace {
+            event.backup = try publishReplacement(conflict,to:to,path:path,name:name,temp:temp,gate:gate) {
+                try checkParent(to,parent,path)
+                guard unchanged() else {throw Failure("来源已变化")}
+                guard fstatat(to,temp,&s,AT_SYMLINK_NOFOLLOW) == 0, Fact(s).key == owned,
+                      s.st_size == stamp.bytes, s.st_nlink == 1 else {throw Failure("目标已变化")}
+            }
+        } else {
+            guard renameatx_np(to,temp,to,name,UInt32(RENAME_EXCL)) == 0 else {throw CopyIOError(name)}
+        }
+        if fstat(output,&s) == 0 {
+            event.baseline = CopyBaseline(source:e.src.path,input:stamp,output:CopyStamp(s),hash:event.hash)
+        }
         committed = true
         event.partial = nil
         return nil
@@ -383,6 +431,7 @@ extension Engine {
                     state.logical += stamp.bytes
                     if item.method != .clone {state.transferred += stamp.bytes - previous}
                     if event.hash != nil {state.verified += 1}
+                    if let backup = event.backup {state.backups.append(backup)}
                 }
                 event.completed = true
                 event.failure = nil

@@ -137,6 +137,7 @@ func XCTAssertThrowsError<T>(_ block:@autoclosure ()throws->T) {
         }
         try await EngineTests().testCopies()
         try await EngineTests().testReliableCopy()
+        try EngineTests().testIncremental()
         let config = ReleaseCheck.configuration()
         XCTAssertTrue(config.urlCredentialStorage == nil && config.urlCache == nil && config.httpCookieStorage == nil && !config.httpShouldSetCookies)
         let release = #"{"tag_name":"v1.0.0","draft":false,"prerelease":false}"#
@@ -742,5 +743,107 @@ extension EngineTests {
         XCTAssertTrue(fact(target) != nil)
         XCTAssertEqual(try store.list().count,1)
         print("PASS SQLite reopen, 8 MiB checkpoint, tail-only recovery, SHA-256, missing repair, changed source, damaged partial, retry classification")
+    }
+}
+
+extension EngineTests {
+    func testIncremental() throws {
+        let dst = try dir("out"), src = try file("-资料 : a")
+        let target = dst.appendingPathComponent(src.lastPathComponent)
+        let store = try TransferStore(root.appendingPathComponent("db.sqlite"))
+        func plan(_ strict:Bool = false, history:TransferStore? = nil) throws -> CopyPlan {
+            try engine.planCopy([Source(url:src)],to:dst,mode:.physical,
+                options:CopyOptions(incremental:true,strict:strict),history:history)
+        }
+        var first = try plan()
+        XCTAssertEqual(first.items.first?.status,"新增文件")
+        first.persist = true
+        first.verify = true
+        XCTAssertEqual(try engine.copy(first,store:store).finished,1)
+        XCTAssertEqual(try plan(true).items.first?.status,"内容相同")
+        let original = try Data(contentsOf:src)
+        let changed = Data(repeating:65,count:original.count)
+        try changed.write(to:src)
+        let date = Date(timeIntervalSince1970:1700000000)
+        for url in [src,target] {try fm.setAttributes([.modificationDate:date],ofItemAtPath:url.path)}
+        XCTAssertEqual(try plan().items.first?.status,"疑似相同")
+        XCTAssertEqual(try plan(true,history:store).items.first?.status,"仅来源更改")
+        let sibling = root.appendingPathComponent("sibling")
+        try fm.linkItem(at:target,to:sibling)
+        var update = try plan(true)
+        XCTAssertEqual(update.items.first?.status,"同属性内容不同")
+        XCTAssertTrue(!update.ready)
+        update.selectReplacements([target.path])
+        XCTAssertTrue(update.ready && !update.fits(0))
+        update.selectReplacements([])
+        XCTAssertEqual(update.writes,0)
+        update.selectReplacements([target.path])
+        update.persist = true
+        let archive = try TransferStore(root.appendingPathComponent("replacements.sqlite"))
+        let result = try engine.copy(update,store:archive)
+        XCTAssertEqual(try archive.events(update.id)[target.path]?.backup,result.backups.first)
+        XCTAssertEqual(try archive.plan(update.id).replacements.count,1)
+        XCTAssertEqual(result.verified,1)
+        XCTAssertEqual(result.backups.count,1)
+        XCTAssertEqual(try Data(contentsOf:URL(fileURLWithPath:result.backups[0])),original)
+        XCTAssertEqual(try Data(contentsOf:sibling),original)
+        XCTAssertEqual(try Data(contentsOf:target),changed)
+        try Data("third".utf8).write(to:target)
+        XCTAssertEqual(try plan(true,history:store).items.first?.status,"双方已更改")
+        try original.write(to:src)
+        var race = try plan(true,history:store)
+        XCTAssertEqual(race.items.first?.status,"仅目标更改")
+        race.selectReplacements([target.path])
+        try Data("concurrent writer".utf8).write(to:target)
+        XCTAssertEqual(try engine.copy(race).failed,1)
+        XCTAssertEqual(try Data(contentsOf:target),Data("concurrent writer".utf8))
+        var disguised = try plan()
+        disguised.selectReplacements([target.path])
+        let before = try fm.attributesOfItem(atPath:target.path)[.modificationDate]!
+        let latest = Data(repeating:98,count:"concurrent writer".utf8.count)
+        try latest.write(to:target)
+        try fm.setAttributes([.modificationDate:before],ofItemAtPath:target.path)
+        XCTAssertEqual(try engine.copy(disguised).failed,1)
+        XCTAssertEqual(try Data(contentsOf:target),latest)
+        // Force publication to fail after the original has been moved aside.
+        let fd = try engine.directory(dst,dev:first.root.dev)
+        defer {close(fd)}
+        let conflict = try plan(true).items[0].conflict!
+        XCTAssertThrowsError(try engine.publishReplacement(conflict,to:fd,path:dst,name:target.lastPathComponent,
+                                                         temp:"missing-stage",gate:CopyGate(),validate:{}))
+        XCTAssertEqual(try Data(contentsOf:target),latest)
+        try fm.moveItem(at:target,to:root.appendingPathComponent("previous"))
+        try changed.write(to:src)
+        try fm.setAttributes([.modificationDate:date],ofItemAtPath:src.path)
+        let recovered = try engine.reviewCopy(update.id,store:archive,strict:false)
+        XCTAssertTrue(recovered.eligible.contains(target.path))
+        XCTAssertTrue(try recovered.selection([target.path]).replacements.isEmpty)
+        try fm.linkItem(at:src,to:target)
+        let same = try plan(true)
+        XCTAssertTrue(same.items[0].conflict == nil && !same.ready)
+        print("PASS incremental classification, history, hard links, concurrent changes and rollback")
+        let smb = StorageCheck(root:dst,identity:first.root,uuid:nil,format:"smbfs",local:nil,internalDisk:nil,readOnly:false,hardLinks:false,writable:true)
+        XCTAssertTrue(CopyPolicy.network(smb))
+        XCTAssertEqual(CopyPolicy.method(.smart,clone:true,size:8388608,network:true,rsync:false),.stream)
+        XCTAssertEqual(CopyPolicy.method(.clone,clone:true,size:1,network:true,rsync:false),nil)
+        try original.write(to:src)
+        let out = try dir("rsync out")
+        XCTAssertThrowsError(try engine.planCopy([Source(url:src)],to:out,mode:.smart,options:CopyOptions(rsyncPath:"/missing/rsync")))
+        if RsyncTool.available.contains("/usr/bin/rsync") {
+            let options = CopyOptions(incremental:true,rsyncPath:"/usr/bin/rsync")
+            XCTAssertThrowsError(try engine.planCopy([Source(url:src)],to:out,mode:.physical,options:options))
+            do { _ = try RsyncTool.probe("/usr/bin/rsync") }
+            catch where error.localizedDescription == "rsync 版本不支持" {
+                print("SKIP legacy rsync")
+                return
+            }
+            let p = try engine.planCopy([Source(url:src)],to:out,mode:.smart,options:options)
+            XCTAssertEqual(p.items.first?.method,.rsync)
+            let copied = try engine.copy(p)
+            XCTAssertEqual(copied.notes,[])
+            XCTAssertEqual(copied.verified,1)
+            XCTAssertEqual(try Data(contentsOf:out.appendingPathComponent(src.lastPathComponent)),original)
+            print("rsync OK",p.rsync!.version)
+        }
     }
 }

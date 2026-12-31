@@ -20,6 +20,7 @@ struct CopyWorkspace {
     var resume = true
     var retry = true
     var verify = false
+    var options = CopyOptions()
     var mode = CopyMode.smart
     var preview:CopyPlan?
     var planning = false
@@ -86,12 +87,14 @@ extension Model {
         copies.problem = ""
         copies.planning = false
         let roots = copies.sources, rev = copies.revision, attrs = copies.attributes
+        let options = copies.options, database = prefs.record ? transferFile : nil
         let mode = copies.mode, hidden = copies.skipHidden
         guard !roots.isEmpty, let dest = copies.destination else {return}
         copies.planning = true
         copyScan = Task.detached(priority:.userInitiated) {
             do {
-                let plan = try Engine().planCopy(roots,to:dest,mode:mode,attributes:attrs,skipHidden:hidden)
+                let history = options.incremental ? try database.map {try TransferStore($0)} : nil
+                let plan = try Engine().planCopy(roots,to:dest,mode:mode,attributes:attrs,skipHidden:hidden,options:options,history:history)
                 await MainActor.run {
                     guard rev == self.copies.revision else {return}
                     self.copies.preview = plan
@@ -106,12 +109,12 @@ extension Model {
             }
         }
     }
-    func enqueueCopy() {
-        guard var p = copies.preview, p.ready else {return}
+    func enqueueCopy(confirmed:UUID? = nil) {
+        guard var p = copies.preview, p.ready, p.replacements.isEmpty || confirmed == p.id else {return}
         p.persist = prefs.record && transferFile != nil
-        p.resume = p.persist && copies.resume
+        p.resume = p.persist && copies.resume && p.hasStreams
         p.retry = copies.retry
-        p.verify = copies.verify
+        p.verify = copies.verify || p.rsync != nil
         copies.queue.append(p)
         copies.sources = []
         copies.preview = nil

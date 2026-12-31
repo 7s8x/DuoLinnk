@@ -32,12 +32,42 @@ struct CopyPage:View {
     @State private var onlyIssues = false
     @State private var showSources = false
     @State private var allItems = false
+    @State private var confirming:CopyPlan?
+    @State private var trustTool = false
     private var c:CopyWorkspace {m.copies}
     var body:some View {
         Group {
             if c.showingTransfers { transfers }
             else { draft }
         }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.top)
+        .sheet(item:$confirming) { plan in
+            VStack(alignment:.leading,spacing:14) {
+                Text("确认备份并替换").font(.title2.bold())
+                Text("逐项校验新副本，将原文件保留为同目录的 .backup 文件。其他硬链接仍指向原文件。")
+                List(plan.replacements,id:\.entry.dst.path) { item in
+                    VStack(alignment:.leading) {
+                        Text(item.entry.dst.path).textSelection(.enabled)
+                        if let conflict = item.conflict {comparison(item,conflict)}
+                    }
+                }
+                HStack {
+                    Spacer()
+                    Button("取消"){confirming = nil}.keyboardShortcut(.cancelAction)
+                    Button(m.ui.format("确认替换 %lld 项",plan.replacements.count)) {
+                        confirming = nil
+                        m.enqueueCopy(confirmed:plan.id)
+                    }.buttonStyle(.borderedProminent)
+                }
+            }.padding(20).frame(width:620,height:380)
+        }
+        .alert("仅选择可信的 rsync 程序",isPresented:$trustTool) {
+            Button("取消",role:.cancel){}
+            Button("选择程序") {
+                pick(true,many:false,dirs:false) { urls in
+                    if let url = urls.first {selectTool(url.path)}
+                }
+            }
+        } message:{Text("预检会执行所选程序读取版本。该程序可访问当前用户的文件。")}
         .sheet(isPresented:$showSources) {
             VStack {
                 Text("来源").font(.title2.bold())
@@ -54,10 +84,11 @@ struct CopyPage:View {
             VStack {
                 HStack {
                     Text("复制预览").font(.title2.bold()); Spacer()
-                    Toggle("仅显示跳过项",isOn:$onlyIssues)
+                    Toggle("跳过与冲突",isOn:$onlyIssues)
                     Button("好"){allItems = false}.keyboardShortcut(.defaultAction)
                 }
-                if let p = c.preview { rows(p,issues:onlyIssues) }
+                Text("默认跳过同名文件。勾选替换后，开始复制前还需确认。").foregroundStyle(.secondary)
+                if let p = c.preview { rows(p,issues:onlyIssues,expanded:true) }
             }.padding().frame(width:730,height:480)
         }
     }
@@ -86,18 +117,64 @@ struct CopyPage:View {
         }.card()
     }
     private var supportsResume:Bool {
-        c.preview?.hasStreams ?? true
+        c.options.rsyncPath == nil && (c.preview?.hasStreams ?? true)
+    }
+    private func selectTool(_ path:String?) {
+        m.copies.options.rsyncPath = path
+        m.preflightCopy()
+    }
+    private var scope:some View {
+        HStack(spacing:14) {
+            Picker("复制范围",selection:Binding(get:{c.options.incremental},set:{
+                m.copies.options.incremental = $0
+                m.preflightCopy()
+            })) {
+                Text("全部文件").tag(false)
+                Text("增量复制").tag(true)
+            }.pickerStyle(.segmented).labelsHidden().frame(width:205)
+            Toggle("严格比对",isOn:Binding(get:{c.options.incremental && c.options.strict},set:{
+                m.copies.options.strict = $0
+                m.preflightCopy()
+            })).disabled(!c.options.incremental).help("预检时读取同名文件，按 SHA-256 比较内容。")
+            Spacer()
+            Menu {
+                Button("自动选择"){selectTool(nil)}
+                ForEach(RsyncTool.available,id:\.self) { path in Button(path){selectTool(path)} }
+                Divider()
+                Button("选择其他 rsync…"){trustTool = true}
+            } label: {
+                Text(c.options.rsyncPath == nil ? m.ui("自动选择") : "rsync")
+            }.fixedSize().disabled(c.mode != .smart)
+            .help(c.options.rsyncPath ?? m.ui("智能复制可选 rsync"))
+        }
+    }
+    private func comparison(_ item:CopyItem,_ conflict:CopyConflict) -> some View {
+        func details(_ stamp:CopyStamp) -> String {
+            bytes(stamp.bytes)+" · "+Date(timeIntervalSince1970:Double(stamp.seconds)).formatted()
+        }
+        return VStack(alignment:.leading,spacing:3) {
+            if let source = item.stamp {Text(m.ui("来源")+" "+details(source)+" · "+m.ui(conflict.classification))}
+            Text(m.ui("目标")+" "+details(conflict.target)+" · "+m.ui.format("链接数 %lld",conflict.links))
+        }.font(.caption).foregroundStyle(.secondary)
+    }
+    private func choose(_ item:CopyItem,_ value:Bool) {
+        guard var plan = c.preview else {return}
+        var paths = Set(plan.replacements.map{$0.entry.dst.path})
+        if value {paths.insert(item.entry.dst.path)} else {paths.remove(item.entry.dst.path)}
+        plan.selectReplacements(paths)
+        m.copies.preview = plan
     }
     private var controls:some View {
         VStack(spacing:12) {
             HStack {
                 Text("复制模式").bold()
-                Picker("复制模式",selection:Binding(get:{c.mode},set:{m.copies.mode = $0;m.preflightCopy()})) {
+                Picker("复制模式",selection:Binding(get:{c.mode},set:{m.copies.mode = $0;if $0 != .smart {m.copies.options.rsyncPath = nil};m.preflightCopy()})) {
                     ForEach(CopyMode.allCases,id:\.self){mode in Text(m.ui(mode.rawValue)).tag(mode).disabled(mode == .clone && c.preview?.canClone == false && c.mode != .clone)}
                 }.pickerStyle(.segmented).labelsHidden().frame(maxWidth:410).help("仅克隆要求所有待复制文件位于同一支持克隆的 APFS 卷。")
                 Spacer()
-                Text("全部文件").foregroundStyle(.secondary)
+                if c.preview?.network == true {Label("网络共享",systemImage:"network").foregroundStyle(.secondary)}
             }
+            scope
             HStack(spacing:20) {
                 Toggle("保留时间与权限",isOn:Binding(get:{c.attributes},set:{m.copies.attributes = $0;m.preflightCopy()}))
                     .disabled(c.mode == .clone).help("克隆沿用来源属性，普通复制保留文件时间与权限。")
@@ -114,7 +191,7 @@ struct CopyPage:View {
                     .disabled(!m.prefs.record || c.mode == .clone || !supportsResume)
                     .help("分块读写每 8 MiB 保存进度，需要开启历史记录。")
                 Toggle("失败自动重试",isOn:$m.copies.retry).help("仅临时错误，最多重试两次。")
-                Toggle("SHA-256 校验",isOn:$m.copies.verify)
+                Toggle("SHA-256 校验",isOn:Binding(get:{c.verify || c.options.rsyncPath != nil},set:{m.copies.verify = $0})).disabled(c.options.rsyncPath != nil)
                 Spacer()
                 Text(m.prefs.record ? LocalizedStringKey("记录复制历史"):LocalizedStringKey("仅本次会话")).font(.caption).foregroundStyle(.secondary)
             }.toggleStyle(.checkbox)
@@ -127,11 +204,14 @@ struct CopyPage:View {
             if let p = c.preview {
                 HStack {
                     Image(systemName:"info.circle")
-                    Text(m.ui(p.reason)).fixedSize(horizontal:false,vertical:true)
+                    Text(m.ui(p.reason)).help(p.rsync.map{$0.path+" · "+$0.version} ?? m.ui(p.reason)).fixedSize(horizontal:false,vertical:true)
                     Spacer()
                 }.foregroundColor(p.blocked == nil ? Color.accentColor:.attention).padding(11).background(Color.blue.opacity(0.075),in:RoundedRectangle(cornerRadius:10))
                 HStack {
                     Text("复制预览").font(.headline); Spacer()
+                    if p.items.contains(where:{$0.conflict?.method != nil}) {
+                        Button("处理冲突"){onlyIssues = true; allItems = true}.buttonStyle(.link)
+                    }
                     Button("查看全部"){onlyIssues = false; allItems = true}.buttonStyle(.link)
                 }
                 VStack(spacing:0) {
@@ -163,7 +243,9 @@ struct CopyPage:View {
                 }
                 Spacer()
                 Button("重新预检"){m.preflightCopy()}.disabled(c.sources.isEmpty || c.destination == nil)
-                Button(m.ui(c.active == nil ? "开始复制":"加入复制队列")){m.enqueueCopy()}
+                Button(m.ui(c.active == nil ? "开始复制":"加入复制队列")){
+                    if let p = c.preview,!p.replacements.isEmpty {confirming = p} else {m.enqueueCopy()}
+                }
                     .buttonStyle(.borderedProminent).disabled(c.preview?.ready != true)
             }.padding(.bottom,16)
         }
@@ -177,7 +259,7 @@ struct CopyPage:View {
             }
         }.frame(maxWidth:.infinity)
     }
-    private func rows(_ p:CopyPlan,issues:Bool = false) -> some View {
+    private func rows(_ p:CopyPlan,issues:Bool = false,expanded:Bool = false) -> some View {
         VStack(spacing:0) {
             HStack {
                 Text("文件名");Spacer()
@@ -190,7 +272,7 @@ struct CopyPage:View {
                 LazyVStack(spacing:0) {
                     ForEach(p.items.indices,id:\.self) { index in
                         let item = p.items[index]
-                        if !issues || item.skipped {
+                        if !issues || item.skipped || item.conflict != nil {
                             HStack {
                                 Image(systemName:item.entry.dir ? "folder.fill":"doc").foregroundColor(.blue)
                                 Text(String(item.entry.dst.path.dropFirst(p.dest.path.count))).lineLimit(1).truncationMode(.middle)
@@ -199,6 +281,15 @@ struct CopyPage:View {
                                 Text(item.method.map{m.ui($0.rawValue)} ?? "—").frame(width:114)
                                 Text(m.ui.message(item.status)).lineLimit(1).foregroundColor(item.skipped ? .attention:.good).frame(width:158)
                             }.padding(.horizontal,14).frame(height:33).help(item.entry.src.path+" → "+item.entry.dst.path+" · "+m.ui.message(item.status))
+                            if expanded,let conflict = item.conflict {
+                                HStack {
+                                    comparison(item,conflict)
+                                    Spacer()
+                                    if conflict.method != nil {
+                                        Toggle("备份后替换",isOn:Binding(get:{conflict.replace},set:{choose(item,$0)}))
+                                    }
+                                }.padding(.horizontal,14).padding(.bottom,8)
+                            }
                         }
                     }
                 }
@@ -237,8 +328,12 @@ struct CopyPage:View {
                                         m.copies.skipHidden = result.skipHidden
                                         m.copies.destination = result.dest
                                         m.copies.mode = .physical
+                                        m.copies.options.rsyncPath = nil
                                         m.addCopies(result.fallback)
                                     }.disabled(!c.sources.isEmpty)
+                                }
+                                if !result.progress.backups.isEmpty {
+                                    DisclosureGroup("原文件备份"){Text(result.progress.backups.joined(separator:"\n")).textSelection(.enabled)}
                                 }
                                 if !result.progress.notes.isEmpty {
                                     DisclosureGroup("错误详情（前 100 项）"){Text(result.progress.notes.joined(separator:"\n")).textSelection(.enabled)}
