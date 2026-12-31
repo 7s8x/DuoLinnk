@@ -20,7 +20,21 @@ struct CopyWorkspace {
     var resume = true
     var retry = true
     var verify = false
-    var options = CopyOptions()
+    var options = CopyOptions(incremental:true)
+    var automatic:Bool {
+        mode == .smart && options.incremental && !options.strict && options.rsyncPath == nil &&
+            attributes && !skipHidden && resume && retry && !verify
+    }
+    mutating func resetOptions() {
+        let defaults = CopyWorkspace()
+        mode = defaults.mode
+        options = defaults.options
+        attributes = defaults.attributes
+        skipHidden = defaults.skipHidden
+        resume = defaults.resume
+        retry = defaults.retry
+        verify = defaults.verify
+    }
     var mode = CopyMode.smart
     var preview:CopyPlan?
     var planning = false
@@ -116,6 +130,7 @@ extension Model {
         p.retry = copies.retry
         p.verify = copies.verify || p.rsync != nil
         copies.queue.append(p)
+        copies.resetOptions()
         copies.sources = []
         copies.preview = nil
         copies.showingTransfers = true

@@ -29,6 +29,7 @@ struct CopyMini:View {
 struct CopyPage:View {
     @ObservedObject var m:Model
     @State private var options = false
+    @State private var advanced = false
     @State private var onlyIssues = false
     @State private var showSources = false
     @State private var allItems = false
@@ -60,14 +61,34 @@ struct CopyPage:View {
                 }
             }.padding(20).frame(width:620,height:380)
         }
-        .alert("仅选择可信的 rsync 程序",isPresented:$trustTool) {
-            Button("取消",role:.cancel){}
-            Button("选择程序") {
-                pick(true,many:false,dirs:false) { urls in
-                    if let url = urls.first {selectTool(url.path)}
+        .sheet(isPresented:$advanced) {
+            VStack(alignment:.leading,spacing:16) {
+                HStack {
+                    Text("高级选项").font(.title2.bold())
+                    Spacer()
+                    Text("仅本次复制").foregroundStyle(.secondary)
                 }
-            }
-        } message:{Text("预检会执行所选程序读取版本。该程序可访问当前用户的文件。")}
+                controls
+                if let p = c.preview {
+                    Text(m.ui("预计写入")+" · "+(p.clones == 0 ? bytes(p.writes) : p.writes == 0 ? m.ui("按需分配") : bytes(p.writes)+" +"))
+                    Text(m.ui(p.reason)).foregroundStyle(.secondary)
+                    if let tool = p.rsync {Text(tool.path+" · "+tool.version).font(.caption)}
+                } else if !c.problem.isEmpty {Text(m.ui.message(c.problem)).foregroundColor(.attention)}
+                HStack {
+                    Button("恢复自动设置"){m.copies.resetOptions(); m.preflightCopy()}.disabled(c.automatic)
+                    Spacer()
+                    Button("好"){advanced = false}.keyboardShortcut(.defaultAction)
+                }
+            }.padding(20).frame(width:710)
+            .alert("仅选择可信的 rsync 程序",isPresented:$trustTool) {
+                Button("取消",role:.cancel){}
+                Button("选择程序") {
+                    pick(true,many:false,dirs:false) { urls in
+                        if let url = urls.first {selectTool(url.path)}
+                    }
+                }
+            } message:{Text("预检会执行所选程序读取版本。该程序可访问当前用户的文件。")}
+        }
         .sheet(isPresented:$showSources) {
             VStack {
                 Text("来源").font(.title2.bold())
@@ -200,13 +221,17 @@ struct CopyPage:View {
     private var draft:some View {
         VStack(alignment:.leading,spacing:12) {
             locations
-            controls
+            HStack(spacing:10) {
+                Image(systemName:c.automatic ? "wand.and.stars":"slider.horizontal.3").foregroundColor(.accentColor)
+                if c.automatic {Text("自动选择复制方式，同名文件默认跳过。")}
+                else {Text(m.ui("自定义复制")+" · "+m.ui(c.mode.rawValue)+(c.options.rsyncPath == nil ? "" : " · rsync"))}
+                Spacer()
+                Button("高级选项"){advanced = true}.buttonStyle(.link)
+            }.padding(12).background(Color.blue.opacity(0.075),in:RoundedRectangle(cornerRadius:10))
             if let p = c.preview {
-                HStack {
-                    Image(systemName:"info.circle")
-                    Text(m.ui(p.reason)).help(p.rsync.map{$0.path+" · "+$0.version} ?? m.ui(p.reason)).fixedSize(horizontal:false,vertical:true)
-                    Spacer()
-                }.foregroundColor(p.blocked == nil ? Color.accentColor:.attention).padding(11).background(Color.blue.opacity(0.075),in:RoundedRectangle(cornerRadius:10))
+                if !p.ready || p.count == 0 {
+                    Text(m.ui(p.reason)).font(.callout).foregroundColor(p.blocked == nil ? .secondary:.attention)
+                }
                 HStack {
                     Text("复制预览").font(.headline); Spacer()
                     if p.items.contains(where:{$0.conflict?.method != nil}) {
@@ -217,8 +242,8 @@ struct CopyPage:View {
                 VStack(spacing:0) {
                     HStack {
                         metric("doc","待复制",String(p.count),.blue)
-                        metric("cube","逻辑大小",bytes(p.size),.purple)
-                        metric("arrow.down.to.line","预计写入",p.clones > 0 ? (p.writes == 0 ? m.ui("按需分配") : bytes(p.writes)+" +") : bytes(p.writes),.good)
+                        metric("cube","文件总大小",bytes(p.size),.purple)
+                        metric("forward.end","已跳过",String(p.skipped),.secondary)
                         metric("externaldrive","目标可用",p.free.map(bytes) ?? "—",.blue)
                     }.padding(.vertical,12)
                     Divider()
@@ -228,21 +253,19 @@ struct CopyPage:View {
                 Spacer()
                 HStack {
                     Spacer()
-                    if c.planning { ProgressView().controlSize(.small); Text("正在预检…") }
+                    if c.planning { ProgressView().controlSize(.small); Text("正在检查文件…") }
                     else if !c.problem.isEmpty {Text(m.ui.message(c.problem)).foregroundColor(.attention).textSelection(.enabled)}
-                    else {Label("选择来源和目标后自动预检",systemImage:"doc.on.doc").foregroundStyle(.secondary)}
+                    else {Label("选择来源和目标后自动检查文件",systemImage:"doc.on.doc").foregroundStyle(.secondary)}
                     Spacer()
                 }
                 Spacer()
             }
             HStack {
-                if let p = c.preview,p.skipped > 0 {
-                    Button {onlyIssues = true;allItems = true} label:{
-                        Label(m.ui.format("跳过 %lld 项",p.skipped),systemImage:"exclamationmark.triangle").foregroundColor(.attention)
-                    }.buttonStyle(.plain)
+                if let p = c.preview,!p.replacements.isEmpty {
+                    Text(m.ui.format("将备份并替换 %lld 项",p.replacements.count)).foregroundColor(.attention)
                 }
                 Spacer()
-                Button("重新预检"){m.preflightCopy()}.disabled(c.sources.isEmpty || c.destination == nil)
+                Button("重新检查"){m.preflightCopy()}.disabled(c.sources.isEmpty || c.destination == nil)
                 Button(m.ui(c.active == nil ? "开始复制":"加入复制队列")){
                     if let p = c.preview,!p.replacements.isEmpty {confirming = p} else {m.enqueueCopy()}
                 }
@@ -264,8 +287,8 @@ struct CopyPage:View {
             HStack {
                 Text("文件名");Spacer()
                 Text("大小").frame(width:90)
-                Text("复制方式").frame(width:114)
-                Text("预检结果").frame(width:158)
+                if expanded {Text("复制方式").frame(width:114)}
+                Text("检查结果").frame(width:158)
             }.foregroundStyle(.secondary).padding(.horizontal,14).frame(height:29)
             Divider()
             ScrollView {
@@ -278,8 +301,8 @@ struct CopyPage:View {
                                 Text(String(item.entry.dst.path.dropFirst(p.dest.path.count))).lineLimit(1).truncationMode(.middle)
                                 Spacer()
                                 Text(item.stamp.map{bytes($0.bytes)} ?? "—").frame(width:90)
-                                Text(item.method.map{m.ui($0.rawValue)} ?? "—").frame(width:114)
-                                Text(m.ui.message(item.status)).lineLimit(1).foregroundColor(item.skipped ? .attention:.good).frame(width:158)
+                                if expanded {Text(item.method.map{m.ui($0.rawValue)} ?? "—").frame(width:114)}
+                                Text(m.ui.message(item.status)).lineLimit(1).foregroundColor(item.skipped ? (["疑似相同","内容相同","同一文件，已跳过"].contains(item.status) ? .secondary:.attention):.good).frame(width:158)
                             }.padding(.horizontal,14).frame(height:33).help(item.entry.src.path+" → "+item.entry.dst.path+" · "+m.ui.message(item.status))
                             if expanded,let conflict = item.conflict {
                                 HStack {

@@ -50,12 +50,14 @@ import SwiftUI
         precondition(bridge.applicationDockMenu(app)?.items.count == 4)
         precondition(bridge.applicationShouldTerminate(app) == .terminateNow)
         precondition(bridge.applicationDockMenu(app)?.items.map(\.tag) == [0,3,1,2])
+        precondition(m.copies.automatic && m.copies.options.incremental)
         m.copies.destination = dst
         m.copies.mode = .physical
         m.addCopies([Source(url:a)])
         await m.copyScan?.value
         precondition(m.page == 3 && m.copies.preview?.count == 1 && m.sources.count == 2)
         m.enqueueCopy()
+        precondition(m.copies.automatic && m.copies.active?.mode == .physical)
         let first = m.copyTask
         m.copies.preview = try Engine().planCopy([Source(url:b)],to:dst,mode:.physical)
         m.enqueueCopy()

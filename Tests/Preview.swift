@@ -35,7 +35,6 @@ import SwiftUI
                     try fm.createDirectory(at:target.appendingPathComponent("纪录片"),withIntermediateDirectories:true)
                     try Data("old".utf8).write(to:target.appendingPathComponent("纪录片/山海纪行 · 第1集.mkv"),options:.withoutOverwriting)
                 }
-                model.copies.options.incremental = true
                 let p = try e.planCopy(model.copies.sources,to:target,mode:.smart,options:model.copies.options)
                 model.copies.preview = p
                 model.copies.showingTransfers = n == 29 || n == 31

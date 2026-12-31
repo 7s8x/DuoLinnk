@@ -526,5 +526,17 @@
 "rsync 探测超时" = "rsync detection timed out";
 "rsync 版本不支持" = "Unsupported rsync version";
 "rsync 程序已变化" = "rsync executable changed";
+"高级选项" = "Advanced options";
+"恢复自动设置" = "Restore automatic settings";
+"仅本次复制" = "For this copy only";
+"自定义复制" = "Custom copy";
+"自动选择复制方式，同名文件默认跳过。" = "Copy method chosen automatically. Existing files are skipped.";
+"文件总大小" = "Total size";
+"重新检查" = "Recheck";
+"正在检查文件…" = "Checking files…";
+"选择来源和目标后自动检查文件" = "Select a source and destination to check files";
+"将备份并替换 %lld 项" = "Back up and replace %lld items";
+"已跳过" = "Skipped";
+"检查结果" = "Status";
 "处理冲突" = "Review conflicts";
 "rsync 复制失败" = "rsync transfer failed";
