@@ -123,7 +123,20 @@ func XCTAssertThrowsError<T>(_ block:@autoclosure ()throws->T) {
 }
 @main struct Runner {
     static func main() async throws {
+        if CommandLine.arguments.count == 3 && CommandLine.arguments[1] == "--checkpoint-child" {
+            let root = URL(fileURLWithPath:CommandLine.arguments[2])
+            let db = try TransferStore(root.appendingPathComponent("child.sqlite"))
+            var plan = try Engine().planCopy([Source(url:root.appendingPathComponent("input"))],to:root.appendingPathComponent("crash"),mode:.physical)
+            plan.persist = true
+            plan.resume = true
+            plan.verify = true
+            _ = try Engine().copy(plan,store:db) { progress in
+                if progress.logical == 8*1024*1024 { _exit(27) }
+            }
+            throw Failure("Checkpoint never reached")
+        }
         try await EngineTests().testCopies()
+        try await EngineTests().testReliableCopy()
         let config = ReleaseCheck.configuration()
         XCTAssertTrue(config.urlCredentialStorage == nil && config.urlCache == nil && config.httpCookieStorage == nil && !config.httpShouldSetCookies)
         let release = #"{"tag_name":"v1.0.0","draft":false,"prerelease":false}"#
@@ -634,5 +647,100 @@ extension EngineTests {
         _ = try dir("target")
         XCTAssertThrowsError(try engine.copy(cancel))
         print("PASS copy preflight, stream, native, clone availability, collisions, cancellation and stale identities")
+    }
+}
+
+extension EngineTests {
+    func testReliableCopy() async throws {
+        let src = try dir("input"), dst = try dir("output")
+        let file = src.appendingPathComponent("movie")
+        let data = Data(repeating:77,count:10*1024*1024+17)
+        try data.write(to:file)
+        let db = root.appendingPathComponent("copies.sqlite")
+        let target = dst.appendingPathComponent("input/movie")
+        func interrupt(_ destination:URL) async throws -> UUID {
+            var pending = try engine.planCopy([Source(url:src)],to:destination,mode:.physical)
+            pending.resume = true
+            pending.persist = true
+            pending.verify = true
+            let p = pending
+            let result = try await Task.detached {
+                try Engine().copy(p,store:TransferStore(db)) { progress in
+                    if progress.logical >= 8*1024*1024 {withUnsafeCurrentTask{$0?.cancel()}}
+                }
+            }.value
+            XCTAssertEqual(result.finished,0)
+            return p.id
+        }
+        let crash = try dir("crash")
+        let child = Process()
+        child.executableURL = URL(fileURLWithPath:CommandLine.arguments[0])
+        child.arguments = ["--checkpoint-child",root.path]
+        try child.run()
+        child.waitUntilExit()
+        XCTAssertEqual(child.terminationStatus,27)
+        let crashDB = try TransferStore(root.appendingPathComponent("child.sqlite"))
+        let original = try crashDB.list().first!
+        XCTAssertEqual(original.status,"复制中断")
+        let restart = try engine.reviewCopy(original.id,store:crashDB,strict:false)
+        let recovered = try engine.copy(restart.selection(restart.eligible),store:crashDB)
+        XCTAssertEqual(recovered.transferred,Int64(data.count-8*1024*1024))
+        XCTAssertEqual(try Data(contentsOf:crash.appendingPathComponent("input/movie")),data)
+        print("PASS actual process exit after checkpoint, independent process recovery")
+        let id = try await interrupt(dst)
+        XCTAssertTrue(fact(target) == nil)
+        let store = try TransferStore(db)
+        let check = try engine.reviewCopy(id,store:store,strict:false)
+        XCTAssertEqual(check.resumed[target.path],Int64(8*1024*1024))
+        let remaining = try check.selection(check.eligible)
+        let restored = try engine.copy(remaining,store:store)
+        XCTAssertEqual(restored.finished,1)
+        XCTAssertEqual(restored.verified,1)
+        XCTAssertEqual(restored.transferred,Int64(data.count - 8*1024*1024))
+        XCTAssertEqual(try Data(contentsOf:target),data)
+        let verified = try engine.reviewCopy(id,store:store,strict:true)
+        XCTAssertEqual(verified.states[target.path],"校验通过")
+        XCTAssertTrue(verified.eligible.isEmpty)
+        try fm.moveItem(at:target,to:root.appendingPathComponent("moved"))
+        let missing = try engine.reviewCopy(id,store:store,strict:false)
+        XCTAssertEqual(missing.eligible,[target.path])
+        let repaired = try engine.copy(missing.selection(missing.eligible),store:store)
+        XCTAssertEqual(repaired.verified,1)
+        XCTAssertEqual(try Data(contentsOf:target),data)
+        let bad = try FileHandle(forWritingTo:target)
+        try bad.write(contentsOf:Data([1]))
+        try bad.close()
+        let mismatch = try engine.reviewCopy(id,store:store,strict:true)
+        XCTAssertEqual(mismatch.states[target.path],"SHA-256 校验失败")
+        XCTAssertTrue(mismatch.eligible.isEmpty)
+        let other = try dir("other")
+        let second = try await interrupt(other)
+        let review = try engine.reviewCopy(second,store:store,strict:false)
+        let cp = review.events[other.appendingPathComponent("input/movie").path]!.partial!
+        let partial = other.appendingPathComponent("input/"+cp.name)
+        let corrupt = try FileHandle(forWritingTo:partial)
+        try corrupt.write(contentsOf:Data([5]))
+        try corrupt.close()
+        let blocked = try engine.copy(review.selection(review.eligible),store:store)
+        XCTAssertEqual(blocked.failed,1)
+        XCTAssertTrue(fact(other.appendingPathComponent("input/movie")) == nil)
+        XCTAssertTrue(fact(partial) != nil)
+        try Data("new".utf8).write(to:file)
+        XCTAssertTrue(try engine.reviewCopy(second,store:store,strict:false).eligible.isEmpty)
+        var attempts = 0
+        let success = try withCopyRetry(limit:2,gate:CopyGate(),retry:{_ in}) {
+            attempts += 1
+            if attempts == 1 {throw CopyIOError("timeout",code:ETIMEDOUT)}
+            return attempts
+        }
+        XCTAssertEqual(success,2)
+        XCTAssertThrowsError(try withCopyRetry(limit:2,gate:CopyGate(),retry:{_ in fatalError()}) {
+            throw CopyIOError("permission",code:EACCES)
+        })
+        XCTAssertEqual(try store.list().count,2)
+        try store.forget(id)
+        XCTAssertTrue(fact(target) != nil)
+        XCTAssertEqual(try store.list().count,1)
+        print("PASS SQLite reopen, 8 MiB checkpoint, tail-only recovery, SHA-256, missing repair, changed source, damaged partial, retry classification")
     }
 }

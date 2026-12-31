@@ -163,6 +163,11 @@ struct Shell:View {
                     if m.page == 0 {
                         Picker("查询方式",selection:$m.compare) { Text("文件与目录").tag(false); Text("双文件比对").tag(true) }
                             .labelsHidden().pickerStyle(.segmented).frame(width:235)
+                    } else if m.page == 2 {
+                        Picker("任务类型",selection:$m.showCopies) {
+                            Text("硬链接").tag(false)
+                            Text("复制").tag(true)
+                        }.labelsHidden().pickerStyle(.segmented).frame(width:235)
                     } else if m.page == 3 {
                         CopyTabs(m:m)
                     } else if m.page == 1 {
@@ -173,7 +178,8 @@ struct Shell:View {
                     if m.page == 3 { CopyPage(m:m) }
                     Query(m:m).visible(m.page == 0)
                     Creation(m:m).visible(m.page == 1)
-                    History(m:m).visible(m.page == 2)
+                    History(m:m).visible(m.page == 2 && !m.showCopies)
+                    if m.page == 2 && m.showCopies {CopyHistory(m:m)}
                 }.disabled(m.running && m.page != 3)
                 if m.running {
                     HStack { ProgressView().controlSize(.small); Text(m.busy).lineLimit(1).truncationMode(.middle).help(m.busy); Spacer(); Button("取消任务") { m.task?.cancel() } }.padding(.vertical,12)

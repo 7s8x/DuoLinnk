@@ -3,7 +3,7 @@ set -eu
 cd "${0:A:h}"
 mkdir -p .build
 sed '/^@main struct DuoLinnkApp/,/^}/d' Sources/DuoLinnk/App.swift > .build/PreviewShell.swift
-swiftc -parse-as-library -module-cache-path "$PWD/.build/localcache" .build/PreviewShell.swift Sources/DuoLinnk/{AppText,Preferences,Engine,CopyEngine,Storage,Scan,Maintenance,Store,Settings,SystemIntegration,Model,CopyWorkspace,CopyPage,Query,Creation,History}.swift Tests/Preview.swift -o .build/Preview
+swiftc -parse-as-library -module-cache-path "$PWD/.build/localcache" .build/PreviewShell.swift Sources/DuoLinnk/{AppText,Preferences,Engine,CopyEngine,TransferStore,Storage,Scan,Maintenance,Store,Settings,SystemIntegration,Model,CopyWorkspace,CopyPage,CopyHistory,Query,Creation,History}.swift Tests/Preview.swift -o .build/Preview
 folder=$(mktemp -d /private/tmp/DuoPreview.XXXXXXXX)
 echo "$folder"
 bundle="$folder/Preview.app/Contents"
@@ -17,4 +17,4 @@ plutil -replace CFBundleDocumentTypes -json "[]" "$bundle/Info.plist"
 plutil -replace CFBundleExecutable -string Preview "$bundle/Info.plist"
 plutil -replace CFBundleIdentifier -string com.7s8x.DuoLinnk.preview "$bundle/Info.plist"
 "$bundle/MacOS/Preview" "$folder"
-for n in {0..31}; do sips -Z 880 "$folder/$n.png" --out "$folder/p$n.png" >/dev/null; done
+for n in {0..33}; do sips -Z 880 "$folder/$n.png" --out "$folder/p$n.png" >/dev/null; done

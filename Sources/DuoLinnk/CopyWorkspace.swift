@@ -17,6 +17,9 @@ struct CopyWorkspace {
     var destination:URL?
     var attributes = true
     var skipHidden = false
+    var resume = true
+    var retry = true
+    var verify = false
     var mode = CopyMode.smart
     var preview:CopyPlan?
     var planning = false
@@ -41,7 +44,7 @@ struct CopyWorkspace {
     var speed:String { rates.last.map {bytes(Int64($0)) + "/s"} ?? "—" }
     var remaining:String {
         guard let p = active, let rate = rates.last, rate > 0 else {return "—"}
-        let seconds = ceil(Double(max(0,p.writes-progress.transferred))/rate)
+        let seconds = ceil(Double(max(0,p.writes-p.savedBytes-progress.transferred))/rate)
         return String(format:"%02d:%02d:%02d",Int(seconds)/3600,Int(seconds)/60%60,Int(seconds)%60)
     }
     mutating func record(_ sample:CopyProgress) {
@@ -104,7 +107,11 @@ extension Model {
         }
     }
     func enqueueCopy() {
-        guard let p = copies.preview, p.ready else {return}
+        guard var p = copies.preview, p.ready else {return}
+        p.persist = prefs.record && transferFile != nil
+        p.resume = p.persist && copies.resume
+        p.retry = copies.retry
+        p.verify = copies.verify
         copies.queue.append(p)
         copies.sources = []
         copies.preview = nil
@@ -123,11 +130,12 @@ extension Model {
         copies.lastTime = ProcessInfo.processInfo.systemUptime
         copies.lastBytes = 0
         copies.rates = []
-        let language = ui
+        let language = ui, db = transferFile
         copyTask = Task.detached(priority:.userInitiated) {
             let final:CopyProgress
             do {
-                final = try Engine(ui:language).copy(p,gate:gate) { sample in
+                let store = p.persist ? try db.map { try TransferStore($0) } : nil
+                final = try Engine(ui:language).copy(p,gate:gate,store:store) { sample in
                     Task { @MainActor in
                         if self.copies.active?.id == p.id {self.copies.record(sample)}
                     }
@@ -141,6 +149,7 @@ extension Model {
                     fallback:final.needsFallback ? p.sources : [],dest:p.dest,skipHidden:p.skipHidden,attributes:p.attributes),at:0)
                 self.copies.active = nil
                 self.copyTask = nil
+                if p.persist {self.refreshCopyHistory()}
                 CompletionNotice.send(self,language(status))
                 self.runNextCopy()
             }

@@ -132,7 +132,7 @@ enum CompletionNotice {
         guard model.running || model.copyTask != nil else {return .terminateNow}
         let alert = NSAlert()
         alert.messageText = model.ui("DuoLinnk 仍在处理任务")
-        alert.informativeText = model.ui("退出将取消当前任务及等待队列，已完成的文件和硬链接会保留。")
+        alert.informativeText = model.ui("退出将取消等待队列，保留已完成文件和已保存的续传进度。")
         alert.addButton(withTitle:model.ui("继续运行"))
         alert.addButton(withTitle:model.ui("取消任务并退出"))
         guard alert.runModal() == .alertSecondButtonReturn else {return .terminateCancel}

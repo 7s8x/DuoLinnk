@@ -85,6 +85,9 @@ struct CopyPage:View {
             }
         }.card()
     }
+    private var supportsResume:Bool {
+        c.preview?.hasStreams ?? true
+    }
     private var controls:some View {
         VStack(spacing:12) {
             HStack {
@@ -102,11 +105,20 @@ struct CopyPage:View {
                 Spacer()
                 Button {options.toggle()} label:{Label("复制说明",systemImage:"info.circle")}.buttonStyle(.link)
                     .popover(isPresented:$options) {
-                        Text("复制保留顶层与空目录。同名跳过，不覆盖或删除目标文件。克隆沿用来源属性。同步目录只反映本机结果。队列仅本次有效，取消不撤销已完成文件。")
+                        Text("分块读写可续传，克隆及系统复制按文件重试。SHA-256 校验在写入完成后比对来源与副本。取消保留已确认进度，可从历史预览补传。")
                             .padding().frame(width:320).fixedSize(horizontal:false,vertical:true)
                     }
             }.toggleStyle(.checkbox)
-        }.padding(15).card()
+            HStack(spacing:16) {
+                Toggle("断点续传",isOn:Binding(get:{c.resume && m.prefs.record && c.mode != .clone && supportsResume},set:{m.copies.resume = $0}))
+                    .disabled(!m.prefs.record || c.mode == .clone || !supportsResume)
+                    .help("分块读写每 8 MiB 保存进度，需要开启历史记录。")
+                Toggle("失败自动重试",isOn:$m.copies.retry).help("仅临时错误，最多重试两次。")
+                Toggle("SHA-256 校验",isOn:$m.copies.verify)
+                Spacer()
+                Text(m.prefs.record ? LocalizedStringKey("记录复制历史"):LocalizedStringKey("仅本次会话")).font(.caption).foregroundStyle(.secondary)
+            }.toggleStyle(.checkbox)
+        }.padding(13).card()
     }
     private var draft:some View {
         VStack(alignment:.leading,spacing:12) {
@@ -218,6 +230,7 @@ struct CopyPage:View {
                                     Text(m.ui(result.status)).foregroundColor(result.status == "复制完成" ? .good:.attention)
                                 }
                                 Text(m.ui.format("文件 %lld · 新建目录 %lld · 跳过 %lld · 失败 %lld",result.progress.finished,result.progress.directories,result.skipped,result.progress.failed)).foregroundStyle(.secondary)
+                                Text(m.ui.format("已校验 %lld · 自动重试 %lld",result.progress.verified,result.progress.retries)).font(.caption).foregroundStyle(.secondary)
                                 if !result.fallback.isEmpty {
                                     Button("改用物理复制并重新预检") {
                                         m.copies.attributes = result.attributes
@@ -239,7 +252,7 @@ struct CopyPage:View {
                 }.padding(2)
             }
             HStack {
-                Text("队列和结果仅本次运行有效").foregroundStyle(.secondary)
+                Button("查看复制历史") {m.showCopies = true; m.page = 2}.buttonStyle(.link)
                 Spacer()
                 Button {m.copies.showingTransfers = false} label:{Label("新建复制",systemImage:"plus")}.buttonStyle(.borderedProminent)
             }.padding(.bottom,16)
@@ -254,6 +267,7 @@ struct CopyPage:View {
                 Button(m.ui(c.cancelling ? "正在取消…":"取消")){m.cancelCopy()}.disabled(c.cancelling)
             }
             HStack {
+                if c.progress.checking {ProgressView().controlSize(.small); Text("正在校验…").foregroundColor(.blue)}
                 Label(c.progress.file,systemImage:"doc").lineLimit(1).truncationMode(.middle)
                 Spacer()
                 Text(c.fraction,format:.percent.precision(.fractionLength(0))).font(.title.bold()).foregroundColor(.blue)
@@ -262,8 +276,9 @@ struct CopyPage:View {
             HStack {
                 Text(bytes(c.progress.logical)+" / "+bytes(p.size)+"   ·   \(c.progress.finished) / \(p.count)")
                 Spacer()
-                if p.writes > 0 && !c.paused { Text(m.ui("预计剩余")+" "+c.remaining) }
+                if p.writes > 0 && !c.paused && !c.progress.checking { Text(m.ui("预计剩余")+" "+c.remaining) }
             }.foregroundStyle(.secondary).monospacedDigit()
+            Text(m.ui.format("已校验 %lld · 自动重试 %lld",c.progress.verified,c.progress.retries)).foregroundStyle(.secondary)
             if p.clones == p.count {
                 Text(m.ui(p.reason)).foregroundStyle(.secondary)
             } else {

@@ -27,6 +27,11 @@ import Combine
         var seen = Set<String>()
         return (scopes + prefs.folders.map{URL(fileURLWithPath:$0,isDirectory:true)}).filter{seen.insert($0.path).inserted}
     }
+    @Published var showCopies = false
+    @Published var copyRecords = [TransferRecord]()
+    @Published var copyReview:CopyReview?
+    @Published var copyReviewID:UUID?
+    let transferFile:URL?
     @Published var copies = CopyWorkspace()
     var copyGate = CopyGate()
     var copyScan:Task<Void,Never>?
@@ -81,11 +86,13 @@ import Combine
     }
     var scopeText = ""
     private let savePreferences:Bool
-    init(load:Bool = true) {
+    init(load:Bool = true, transferFile:URL? = nil) {
+        self.transferFile = transferFile ?? (load ? TransferStore.location:nil)
         savePreferences = load
         guard load else { return }
         prefs = Preferences.load()
         page = prefs.start; deep = prefs.recursive; dest = prefs.defaultDestination
+        refreshCopyHistory()
         do { jobs = try Store().load(); selected = jobs.first?.id }
         catch { self.error = error.localizedDescription }
     }

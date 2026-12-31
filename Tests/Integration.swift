@@ -66,6 +66,37 @@ import SwiftUI
         precondition(m.copies.count == 0 && m.jobs.isEmpty)
         precondition(fact(a)?.key != fact(dst.appendingPathComponent(a.lastPathComponent))?.key)
         print("PASS independent drafts, Dock ordering, two serial copies and session results")
+        let database = url.appendingPathComponent("copy-test.sqlite")
+        let recorded = Model(load:false,transferFile:database)
+        let recDest = url.appendingPathComponent("history")
+        try FileManager.default.createDirectory(at:recDest,withIntermediateDirectories:false)
+        recorded.copies.verify = true
+        recorded.copies.preview = try Engine().planCopy([Source(url:a)],to:recDest,mode:.smart)
+        recorded.enqueueCopy()
+        await recorded.copyTask?.value
+        let launched = Model(load:false,transferFile:database)
+        launched.refreshCopyHistory()
+        precondition(launched.copyRecords.count == 1 && launched.copyRecords[0].verified == 1)
+        let id = launched.copyRecords[0].id
+        let saved = recDest.appendingPathComponent(a.lastPathComponent)
+        try FileManager.default.moveItem(at:saved,to:url.appendingPathComponent("moved"))
+        launched.inspectCopy(id,strict:false)
+        await launched.task?.value
+        precondition(launched.copyReview?.eligible == [saved.path])
+        launched.repairCopy([saved.path])
+        await launched.copyTask?.value
+        precondition(launched.copyRecords.count == 1 && launched.copyRecords[0].status == "补传完成")
+        launched.inspectCopy(id,strict:true)
+        await launched.task?.value
+        precondition(launched.copyReview?.states[saved.path] == "校验通过")
+        precondition(launched.copyRecords.first?.checkedCount == 1 && launched.copyRecords.first?.checkedIssues == 0)
+        launched.prefs.record = false
+        launched.copies.preview = try Engine().planCopy([Source(url:b)],to:recDest,mode:.physical)
+        launched.enqueueCopy()
+        await launched.copyTask?.value
+        launched.refreshCopyHistory()
+        precondition(launched.copyRecords.count == 1 && launched.copies.completed.first?.progress.finished == 1)
+        print("PASS copy history reload, selective recovery, strict verification and session-only privacy")
         m.busy = "test"
         precondition(receive(.destination,[dst]) != nil)
         precondition(m.prefs.notify != true)

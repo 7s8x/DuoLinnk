@@ -6,7 +6,7 @@
 
 智能复制文件和目录，递归创建硬链接，查找同一文件的多个路径，核验历史任务并补建缺失链接。
 
-源码中的智能复制从 v1.1.0 开始提供。下方 v1.0.1 正式包尚未包含此功能。
+源码中的智能复制从 v1.1.0 开始提供，v1.2.0 增加断点续传、重试、SHA-256 校验及复制历史。下方 v1.0.1 正式包尚未包含此功能。
 
 **[下载 v1.0.1 通用版](https://github.com/7s8x/DuoLinnk/releases/download/v1.0.1/DuoLinnk-1.0.1-macOS-Universal.zip)** · [发布说明与校验文件](https://github.com/7s8x/DuoLinnk/releases/tag/v1.0.1) · [隐私说明](PRIVACY.md) · [MIT](LICENSE)
 
@@ -37,9 +37,9 @@ DuoLinnk 使用临时签名，尚未通过 Apple 公证。如果看到下图，�
 ## 第一次使用
 
 1. **查询**　拖入下载目录。若出现「未完全定位」，把媒体库加入查询范围再刷新。用「双文件比对」检查两个路径是否指向同一个文件。
-2. **复制**　选择来源和目标，检查系统复制、直接读写或 APFS 克隆的建议。已有同名项目不会被覆盖，副本可独立修改。队列只在本次运行中保留。
+2. **复制**　选择来源和目标，检查系统复制、直接读写或 APFS 克隆的建议。已有同名项目不会被覆盖，副本可独立修改。等待队列只在本次运行中保留。分块读写开启续传时，可在中断后从「历史 → 复制 → 预览补传」恢复。
 3. **硬链接**　添加文件或文件夹，选择同一个卷上的目标目录。预览会列出待创建、已关联和冲突项。添加整个文件夹时保留顶层目录和子目录。已有目标不会被覆盖，跨卷操作会被拒绝。
-4. **历史**　来源新增文件或目标路径丢失后，点击「重新核验」。在「预览补链」中勾选需要补建的项目。目标额外文件仅供查看。取消或中断会保留已完成的部分，请先核验再继续。
+4. **历史**　在「复制」中按需核验内容、勾选缺失项补传，同名冲突不会被覆盖。「硬链接」中，来源新增文件或目标路径丢失后，点击「重新核验」。在「预览补链」中勾选需要补建的项目。目标额外文件仅供查看。取消或中断会保留已完成的部分，请先核验再继续。
 
 | 创建预览 | 历史核验 |
 | --- | --- |
@@ -70,7 +70,7 @@ zsh package.sh
 
 ## English
 
-Starting with v1.1.0, the Copy tab supports independent copies and same-volume APFS clones. The v1.0.1 download does not include Copy. DuoLinnk creates hard links recursively, locates linked paths and repairs missing links from task history. One Universal app supports Intel and Apple silicon on macOS 13 or later. Hard links share content and require the same volume. They do not protect against changes to the file.
+Starting with v1.1.0, the Copy tab supports independent copies and same-volume APFS clones. Version 1.2.0 adds resumable streams, transient retries, SHA-256 verification and copy history. The v1.0.1 download does not include Copy. DuoLinnk creates hard links recursively, locates linked paths and repairs missing links from task history. One Universal app supports Intel and Apple silicon on macOS 13 or later. Hard links share content and require the same volume. They do not protect against changes to the file.
 
 The downloadable app is ad hoc signed and has not been notarized by Apple. If macOS cannot verify the app, click **Done**. Only if you trust the source and have verified the checksum, go to **System Settings → Privacy & Security → Open Anyway** and confirm. To build locally, run the commands above. [Privacy and data handling](PRIVACY.md#english-summary)
 
