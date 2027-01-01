@@ -8,14 +8,16 @@
 
 **v1.1.0** 包含智能复制、断点续传、失败重试、SHA-256 校验、历史补传、增量比对、保留原件的替换及可选 rsync。
 
-**[下载 v1.1.0 通用版](https://github.com/7s8x/DuoLinnk/releases/download/v1.1.0/DuoLinnk-1.1.0-macOS-Universal.zip)** · [发布说明与校验文件](https://github.com/7s8x/DuoLinnk/releases/tag/v1.1.0) · [隐私说明](PRIVACY.md) · [MIT](LICENSE)
+**[下载 v1.1.0 Apple 芯片版](https://github.com/7s8x/DuoLinnk/releases/download/v1.1.0/DuoLinnk-1.1.0-macOS-arm64.zip)** · [发布说明与校验文件](https://github.com/7s8x/DuoLinnk/releases/tag/v1.1.0) · [隐私说明](PRIVACY.md) · [MIT](LICENSE)
 
-macOS 13+ · Apple 芯片和 Intel 共用一个应用 · 简体中文和英文 · SwiftUI + AppKit
+macOS 13+ · 仅支持 Apple 芯片（arm64） · 简体中文和英文 · SwiftUI + AppKit
+
+Intel Mac 请使用 [v1.0.1 通用版](https://github.com/7s8x/DuoLinnk/releases/tag/v1.0.1)，该版本不含智能复制。
 
 <!-- duolinnk-first-open:start -->
 ## 首次安装与打开
 
-从 [DuoLinnk 发布页](https://github.com/7s8x/DuoLinnk/releases) 下载文件名以 `-macOS-Universal.zip` 结尾的应用压缩包和同版本的 `SHA256SUMS`。[核对压缩包的 SHA-256](#安装与升级) 后，解压并将 `DuoLinnk.app` 拖到「应用程序」，双击打开。
+从 [DuoLinnk 发布页](https://github.com/7s8x/DuoLinnk/releases) 下载文件名以 `-macOS-arm64.zip` 结尾的应用压缩包和同版本的 `SHA256SUMS`。[核对压缩包的 SHA-256](#安装与升级) 后，解压并将 `DuoLinnk.app` 拖到「应用程序」，双击打开。
 
 DuoLinnk 使用临时签名，尚未通过 Apple 公证。如果看到下图，先点左侧的 **「完成」**，保留应用。
 
@@ -54,7 +56,7 @@ DuoLinnk 使用临时签名，尚未通过 Apple 公证。如果看到下图，�
 - 在「设置 → 关于」手动检查正式版。不会自动安装。历史默认保留在本机，CSV 和 JSON 可能包含完整路径，分享前请检查。
 
 ```sh
-grep '  DuoLinnk-1.1.0-macOS-Universal.zip$' SHA256SUMS | shasum -a 256 -c -
+grep '  DuoLinnk-1.1.0-macOS-arm64.zip$' SHA256SUMS | shasum -a 256 -c -
 ```
 
 ## 从源码构建
@@ -66,13 +68,13 @@ zsh test.sh
 zsh package.sh
 ```
 
-首次构建生成 `dist/DuoLinnk.app`，再次构建请查看脚本输出路径。双架构打包使用 `zsh package.sh --universal`。
+首次构建生成 `dist/DuoLinnk.app`，再次构建请查看脚本输出路径。请在 Apple 芯片 Mac 上打包。
 
 ## English
 
 **v1.1.0** includes independent copies, APFS clones, resumable streams, retries, SHA-256 verification, selective recovery, incremental comparisons, replacements with backups and optional rsync. See the [Copy guide](docs/Copy.md) and [privacy notice](PRIVACY.md).
 
-One Universal app supports Intel and Apple silicon on macOS 13 or later. Hard links share content and require the same volume. They do not protect against changes to the file.
+Version 1.1.0 requires Apple silicon and macOS 13 or later. Intel users can download [v1.0.1](https://github.com/7s8x/DuoLinnk/releases/tag/v1.0.1). Hard links share content and require the same volume. They do not protect against changes to the file.
 
 The downloadable app is ad hoc signed and has not been notarized by Apple. If macOS cannot verify the app, click **Done**. Only if you trust the source and have verified the checksum, go to **System Settings → Privacy & Security → Open Anyway** and confirm. To build locally, run the commands above. [Privacy and data handling](PRIVACY.md#english-summary)
 

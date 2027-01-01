@@ -1,7 +1,7 @@
 name: Retry unavailable Mac runners
 on:
   workflow_run:
-    workflows: ["macOS checks", "Intel Mac verification"]
+    workflows: ["macOS checks"]
     types: [completed]
 
 permissions:
@@ -14,8 +14,7 @@ jobs:
       github.event.workflow_run.conclusion == 'failure' &&
       github.event.workflow_run.run_attempt < 3 &&
       github.event.workflow_run.head_repository.full_name == github.repository &&
-      (github.event.workflow_run.path == '.github/workflows/macos.yml' ||
-       github.event.workflow_run.path == '.github/workflows/intel.yml')
+      github.event.workflow_run.path == '.github/workflows/macos.yml'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -36,8 +35,7 @@ jobs:
             | select(length == 1) | .[0]
             | select(.conclusion == "cancelled" or .conclusion == "failure")
             | select((.runner_name // "") == "" and (.steps | length) == 0)
-            | select((.name == "DuoLinnk macOS" and .labels == ["macos-15"]) or
-                     (.name == "Native Intel macOS 15" and .labels == ["macos-15-intel"]))
+            | select(.name == "DuoLinnk macOS" and .labels == ["macos-15"])
             | .id' <<< "$jobs")
           [[ "$id" =~ ^[0-9]+$ ]] || exit 0
           annotations=$(gh api "$repo/check-runs/$id/annotations")

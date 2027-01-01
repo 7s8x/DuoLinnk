@@ -425,7 +425,7 @@ struct CopyPage:View {
     }
 }
 
-// Simple vector paths also work on Intel hosts without a usable Metal device.
+// Simple vector paths also work on hosts without a usable Metal device.
 private struct RateGraph:Shape {
     let samples:[Double]
     let filled:Bool

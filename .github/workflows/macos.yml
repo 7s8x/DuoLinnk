@@ -32,7 +32,16 @@ jobs:
         run: plutil -lint Info.plist Resources/*/*.strings
       - name: Build app
         if: needs.changes.outputs.docs_only != 'true'
-        run: swift build
+        run: |
+          test "$(uname -m)" = arm64
+          swift build
+          test "$(lipo -archs .build/debug/DuoLinnk)" = arm64
       - name: Run filesystem and localization tests
         if: needs.changes.outputs.docs_only != 'true'
         run: zsh test.sh
+      - name: Check Finder services and Dock menu
+        if: needs.changes.outputs.docs_only != 'true'
+        run: zsh integration.sh
+      - name: Render sample windows
+        if: needs.changes.outputs.docs_only != 'true'
+        run: zsh preview.sh

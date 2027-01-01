@@ -2,6 +2,8 @@
 
 ## 1.1.0　智能复制 · Smart Copy
 
+从 v1.1.0 起仅支持 Apple 芯片 Mac（arm64），最低 macOS 13。Intel 用户可继续使用 v1.0.1。
+
 修复 rsync 取消清理、备份路径恢复、部分补传误报、损坏摘要导致列表不可用以及排队任务的隐私设置。设置优先打开随包隐私说明。
 
 Smart Copy includes resumable transfers, retries, verification, incremental comparison and optional rsync. This release improves cancellation cleanup, backup recovery, partial repair status, damaged history handling and privacy for queued jobs.

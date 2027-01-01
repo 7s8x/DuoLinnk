@@ -2,20 +2,14 @@
 set -eu
 cd "${0:A:h}"
 mkdir -p .build
-if [[ "${1:-}" == "--universal" ]]; then
-    work=$(mktemp -d "$PWD/.build/universal.XXXXXXXX")
-    minimum=$(plutil -extract LSMinimumSystemVersion raw Info.plist)
-    for arch in arm64 x86_64; do
-        swiftc -target "$arch-apple-macos$minimum" -module-name DuoLinnk -parse-as-library \
-            -O -whole-module-optimization -module-cache-path "$PWD/.build/localcache" \
-            Sources/DuoLinnk/*.swift -o "$work/$arch"
-    done
-    lipo -create "$work/arm64" "$work/x86_64" -output "$work/DuoLinnk"
-    binary="$work/DuoLinnk"
-else
-    swift build -c release
-    binary=.build/release/DuoLinnk
-fi
+[[ $# -eq 0 && "$(uname -m)" == arm64 ]] || { echo "Usage on Apple silicon: zsh package.sh" >&2; exit 2; }
+work=$(mktemp -d "$PWD/.build/arm64.XXXXXXXX")
+minimum=$(plutil -extract LSMinimumSystemVersion raw Info.plist)
+binary="$work/DuoLinnk"
+swiftc -target "arm64-apple-macos$minimum" -module-name DuoLinnk -parse-as-library \
+    -O -whole-module-optimization -module-cache-path "$PWD/.build/localcache" \
+    Sources/DuoLinnk/*.swift -o "$binary"
+[[ "$(lipo -archs "$binary")" == arm64 ]]
 app="$PWD/dist/DuoLinnk.app"
 if [[ -e "$app" ]]; then app="$PWD/dist/DuoLinnk-$(date +%Y%m%d-%H%M%S).app"; fi
 mkdir -p "$app/Contents/"{MacOS,Resources}
