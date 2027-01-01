@@ -43,7 +43,7 @@ import Combine
     var copyGate = CopyGate()
     var copyScan:Task<Void,Never>?
     var copyTask:Task<Void,Never>?
-    @Published var page = 0
+    @Published var page = Preferences().start
     let focusSearch = PassthroughSubject<Int,Never>()
     @Published var busy = ""
     @Published var error = ""

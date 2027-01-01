@@ -4,6 +4,8 @@ import SwiftUI
     @MainActor static func main() async throws {
         let app = NSApplication.shared
         let m = Model(load:false)
+        precondition(m.page == 1 && m.prefs.start == workspaceOrder.first)
+        precondition(workspaceOrder.map { tabs[$0] } == ["硬链接","复制","查询","历史"])
         let bridge = SystemBridge()
         bridge.model = m
         bridge.applicationDidFinishLaunching(Notification(name:NSApplication.didFinishLaunchingNotification))
@@ -67,7 +69,7 @@ import SwiftUI
         precondition(files.isEmpty && fact(a)?.count == 1 && fact(b)?.count == 1)
         precondition(bridge.applicationDockMenu(app)?.items.count == 4)
         precondition(bridge.applicationShouldTerminate(app) == .terminateNow)
-        precondition(bridge.applicationDockMenu(app)?.items.map(\.tag) == [0,3,1,2])
+        precondition(bridge.applicationDockMenu(app)?.items.map(\.tag) == [1,3,0,2])
         precondition(m.copies.automatic && m.copies.options.incremental)
         m.copies.destination = dst
         m.copies.mode = .physical

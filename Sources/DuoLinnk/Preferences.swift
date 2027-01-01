@@ -1,7 +1,7 @@
 import Foundation
 
 struct Preferences: Codable,Equatable {
-    var start = 0
+    var start = 1
     var language = "auto"
     var destination = ""
     var skipHidden = false

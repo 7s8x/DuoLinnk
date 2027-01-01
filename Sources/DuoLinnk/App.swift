@@ -14,7 +14,8 @@ import UniformTypeIdentifiers
 }
 
 let tabs = ["查询","硬链接","历史","复制"]
-let workspaceOrder = [0,3,1,2]
+// Page IDs are persisted. Only the display order and shortcut positions change.
+let workspaceOrder = [1,3,0,2]
 let symbols = ["magnifyingglass","link","clock.arrow.circlepath","doc.on.doc"]
 @main struct DuoLinnkApp: App {
     @NSApplicationDelegateAdaptor(SystemBridge.self) var bridge
@@ -44,8 +45,10 @@ let symbols = ["magnifyingglass","link","clock.arrow.circlepath","doc.on.doc"]
                 Button(model.ui("刷新查询")){model.scan()}.keyboardShortcut("r").disabled(model.page != 0 || model.compare || model.inputs.isEmpty || model.running)
                 Button(model.ui("取消任务")){if model.page == 3 && model.copyTask != nil {model.cancelCopy()} else {model.task?.cancel()}}.keyboardShortcut(".").disabled(!model.running && !(model.page == 3 && model.copyTask != nil))
                 Divider()
-                ForEach(workspaceOrder,id:\.self) { i in
-                    Button(model.ui(tabs[i])) { model.selectWorkspace(i) }.keyboardShortcut(KeyEquivalent(Character(String(i+1))))
+                ForEach(workspaceOrder.indices,id:\.self) { position in
+                    let page = workspaceOrder[position]
+                    Button(model.ui(tabs[page])) { model.selectWorkspace(page) }
+                        .keyboardShortcut(KeyEquivalent(Character(String(position + 1))))
                 }
                 Button(model.ui("导出 CSV")) { model.export() }.keyboardShortcut("e").disabled(model.running || model.filtering || model.visible.isEmpty || model.page != 0 || model.compare)
             }
