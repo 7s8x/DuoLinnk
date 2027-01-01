@@ -4,11 +4,11 @@
 
 **两个名字，同一个文件。** · Two names, one file.
 
-智能复制文件和目录，递归创建硬链接，查找同一文件的多个路径，核验历史任务并补建缺失链接。
+递归创建硬链接，智能复制文件和目录，查找同一文件的多个路径，核验历史任务并补建缺失链接。
 
-**v1.1.0** 包含智能复制、断点续传、失败重试、SHA-256 校验、历史补传、增量比对、保留原件的替换及可选 rsync。
+**v1.1.1（Build 21）** 更新硬链接工作区。创建前可比对同名文件，转换时保留原件备份。任务支持排队、暂停和中断后继续创建。
 
-**[下载 v1.1.0 Apple 芯片版](https://github.com/7s8x/DuoLinnk/releases/download/v1.1.0/DuoLinnk-1.1.0-macOS-arm64.zip)** · [发布说明与校验文件](https://github.com/7s8x/DuoLinnk/releases/tag/v1.1.0) · [隐私说明](PRIVACY.md) · [MIT](LICENSE)
+**[下载 v1.1.1 Apple 芯片版](https://github.com/7s8x/DuoLinnk/releases/download/v1.1.1/DuoLinnk-1.1.1-macOS-arm64.zip)** · [发布说明与校验文件](https://github.com/7s8x/DuoLinnk/releases/tag/v1.1.1) · [隐私说明](PRIVACY.md) · [MIT](LICENSE)
 
 macOS 13+ · 仅支持 Apple 芯片（arm64） · 简体中文和英文 · SwiftUI + AppKit
 
@@ -38,10 +38,12 @@ DuoLinnk 使用临时签名，尚未通过 Apple 公证。如果看到下图，�
 
 ## 第一次使用
 
-1. **查询**　拖入下载目录。若出现「未完全定位」，把媒体库加入查询范围再刷新。用「双文件比对」检查两个路径是否指向同一个文件。
+快捷键依次为硬链接（⌘1）、复制（⌘2）、查询（⌘3）和历史（⌘4）。
+
+1. **硬链接**　添加文件或文件夹，选择同一个卷上的目标目录。预览会列出待创建、已关联和冲突项。添加整个文件夹时保留顶层目录和子目录。同名默认跳过，跨卷操作会被拒绝。仅对通过 SHA-256 比对且明确确认的项目，才会备份原件并转换。
 2. **复制**　选择来源和目标，查看自动检查结果，点击「开始复制」。软件自动选择复制方式。「高级选项」仅影响本次任务。同名文件默认跳过。在「处理冲突」逐项选择后，确认替换会保留原件。增量快筛依据大小、修改时间及可用历史，严格比对使用 SHA-256。支持本地和已挂载共享目录，不自动连接远程服务。等待队列只在本次运行中保留。分块读写开启续传时，可在中断后从「历史 → 复制 → 预览补传」恢复。
-3. **硬链接**　添加文件或文件夹，选择同一个卷上的目标目录。预览会列出待创建、已关联和冲突项。添加整个文件夹时保留顶层目录和子目录。已有目标不会被覆盖，跨卷操作会被拒绝。
-4. **历史**　在「复制」中按需核验内容、勾选缺失项补传，同名冲突不会被覆盖。「硬链接」中，来源新增文件或目标路径丢失后，点击「重新核验」。在「预览补链」中勾选需要补建的项目。目标额外文件仅供查看。取消或中断会保留已完成的部分，请先核验再继续。
+3. **查询**　拖入下载目录。若出现「未完全定位」，把媒体库加入查询范围再刷新。用「双文件比对」检查两个路径是否指向同一个文件。
+4. **历史**　在「复制」中按需核验内容、勾选缺失项补传，同名冲突不会被覆盖。「硬链接」中，来源新增文件或目标路径丢失后，点击「重新核验」。在「预览补链」中勾选需要补建的项目。目标额外文件仅供查看。取消或中断会保留已完成的部分，在「历史 → 硬链接」中选「继续创建」重新预检。若有未完成的转换，先选「检查转换」核对备份。
 
 | 创建预览 | 历史核验 |
 | --- | --- |
@@ -51,12 +53,12 @@ DuoLinnk 使用临时签名，尚未通过 Apple 公证。如果看到下图，�
 
 ## 安装与升级
 
-- 将应用压缩包和同版本的 `SHA256SUMS` 放在同一目录，在该目录执行下方命令（以 v1.1.0 为例，其他版本请替换版本号），确认应用压缩包显示 OK。校验用于检查文件是否完整。
+- 将应用压缩包和同版本的 `SHA256SUMS` 放在同一目录，在该目录执行下方命令（以 v1.1.1 为例，其他版本请替换版本号），确认应用压缩包显示 OK。校验用于检查文件是否完整。
 - 升级前退出旧版，可先导出历史。DuoLink 自 v0.9.1 起更名为 DuoLinnk，沿用原设置和历史库，无需迁移。请勿同时运行两个版本。
 - 在「设置 → 关于」手动检查正式版。不会自动安装。历史默认保留在本机，CSV 和 JSON 可能包含完整路径，分享前请检查。
 
 ```sh
-grep '  DuoLinnk-1.1.0-macOS-arm64.zip$' SHA256SUMS | shasum -a 256 -c -
+grep '  DuoLinnk-1.1.1-macOS-arm64.zip$' SHA256SUMS | shasum -a 256 -c -
 ```
 
 ## 从源码构建
@@ -72,9 +74,13 @@ zsh package.sh
 
 ## English
 
-**v1.1.0** includes independent copies, APFS clones, resumable streams, retries, SHA-256 verification, selective recovery, incremental comparisons, replacements with backups and optional rsync. See the [Copy guide](docs/Copy.md) and [privacy notice](PRIVACY.md).
+**[Download v1.1.1 (Build 21) for Apple silicon](https://github.com/7s8x/DuoLinnk/releases/download/v1.1.1/DuoLinnk-1.1.1-macOS-arm64.zip)** · [Release notes and checksums](https://github.com/7s8x/DuoLinnk/releases/tag/v1.1.1)
 
-Version 1.1.0 requires Apple silicon and macOS 13 or later. Intel users can download [v1.0.1](https://github.com/7s8x/DuoLinnk/releases/tag/v1.0.1). Hard links share content and require the same volume. They do not protect against changes to the file.
+Review conflicts before creating links, queue jobs and resume interrupted work with a fresh preflight. Confirmed conversions keep a backup of the original. [Hard link guide](docs/HardLinks.md)
+
+Smart Copy supports independent copies, APFS clones, resumable streams, retries, SHA-256 verification, selective recovery, incremental comparisons, replacements with backups and optional rsync. See the [Copy guide](docs/Copy.md) and [privacy notice](PRIVACY.md).
+
+Version 1.1.1 requires Apple silicon and macOS 13 or later. Intel users can download [v1.0.1](https://github.com/7s8x/DuoLinnk/releases/tag/v1.0.1). Hard links share content and require the same volume. They do not protect against changes to the file.
 
 The downloadable app is ad hoc signed and has not been notarized by Apple. If macOS cannot verify the app, click **Done**. Only if you trust the source and have verified the checksum, go to **System Settings → Privacy & Security → Open Anyway** and confirm. To build locally, run the commands above. [Privacy and data handling](PRIVACY.md#english-summary)
 

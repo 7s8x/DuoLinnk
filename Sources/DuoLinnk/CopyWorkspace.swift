@@ -185,6 +185,7 @@ extension Model {
         copyGate.setPaused(false)
     }
     func selectWorkspace(_ index:Int) {
+        if index == 1 && page != 1 && sources.isEmpty {links.showing = links.count > 0}
         if index == 3 && page != 3 {copies.showingTransfers = copies.count > 0}
         page = index
     }

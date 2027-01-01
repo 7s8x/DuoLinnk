@@ -8,6 +8,7 @@
 - **复制** 按所选模式读取来源文件及属性，在目标目录创建临时文件。网络共享缺少排他重命名能力时，会以最终名称排他新建，再写入和校验；完成前其他设备可能读到部分内容，异常中断时可能留下未完成文件。等待队列仅本次有效。历史记录默认开启，已启动的复制任务会在本机 `~/Library/Application Support/DuoLink/copies.sqlite` 保存来源和目标路径、文件与卷标识、复制方式、状态、错误、重试次数以及启用续传或校验时的检查点、临时文件名和 SHA-256 摘要。数据库没有应用层加密，不保存文件正文。取消或退出可在目标保留隐藏的 .partial 文件，其中可能包含部分或全部文件内容。忘记记录后不能再通过该记录恢复，已有文件不会删除。复制历史独立于硬链接保留期限和 JSON 备份，默认保留至手动忘记。关闭记录时，等待中的新任务也会停止记录和持久化续传，重新开启不会追溯记录。运行中的任务沿用启动时的设置，已保存的任务仍能按用户要求继续更新。网络共享或同步服务可能传输文件内容及属性。
 - **增量与替换** 严格比对会读取同名文件的内容。启用记录时，复制历史还会保存比较结果、来源和目标的大小与时间、可用的摘要、所选引擎路径与版本、原件备份路径。移动原件前先记录拟用路径，失败时可能保留待核对的记录。关闭记录时，请在退出前自行保存结果中的原件与备份对应关系。替换将原件留在目标目录，备份和临时文件也可能被同步。忘记任务不会移除这些文件。
 - **可选 rsync** 选择后在预检时运行版本查询，复制时将来源和临时目标路径传给该本地程序。只选择可信程序，它以当前用户权限运行。暂存目录 `.duolinnk-rsync-…` 可含完整明文副本。正常取消时尝试清理已确认的副本，遇到异常退出、断连或无法确认归属时可能留下文件。请按提示检查目录，确认内容后再处理。DuoLinnk 不配置 SSH、远程 rsync 服务或保存其凭据。
+- **硬链接转换** 选择同名冲突后可能读取两端内容用于 SHA-256 比对。确认转换会在目标目录生成临时链接并保留原件备份，备份可能被同步。开启记录时，任务历史和 JSON 导出可含备份路径。未完成转换的本机恢复信息还可包含原件身份、时间、大小、SHA-256、父目录身份和临时链接名，这些恢复信息不随 JSON 导出。恢复和核对旧任务时会读取备份内容。本机恢复记录可含恢复时间。临时链接仅在用户确认后移到废纸篓，仍可能计入链接数。忘记记录不会删除备份。等待队列仅本次会话有效，关闭记录同时影响尚未启动的任务。
 - **历史** 默认永久保存硬链接创建任务。来源、目标、逐项文件身份、状态、时间和最近核验结果保存在 `~/Library/Application Support/DuoLink/tasks.sqlite`。为兼容旧版保留原目录名。数据库未提供应用层加密。
 - **控制历史** 在「设置 → 历史」关闭记录后，新任务只在当前会话显示。既有历史不会自动清除，核验或补链仍可能更新原记录。到期记录需手动确认移除。忘记任务不删除硬链接，也不保证从系统备份或磁盘中安全擦除数据。
 - **偏好设置** macOS 用户偏好保存语言、外观、默认目录、常用范围、更新仓库等选项。关闭历史不会清空这些偏好。
@@ -20,6 +21,8 @@
 4. 复制路径会写入系统剪贴板，可能通过通用剪贴板同步。访达服务读取本次传入的文件选择。可选的后台通知显示任务结果或数量，不显示文件名和路径。
 
 ## English summary
+
+Reviewing a hard link conflict can read both files for SHA-256 comparison. Conversion creates a temporary link and keeps a sibling backup. History and JSON exports may include backup paths. Local recovery journals can also contain original file identity, time, size, SHA-256, parent identity and temporary link names. These journal details are excluded from JSON exports. Restoration and reconciliation read the backup. Local journals may include the restoration time. Moving a temporary link to Trash requires confirmation and may leave its link count unchanged. Synced folders may upload backups. Forgetting a job does not remove them.
 
 DuoLinnk processes file metadata locally. Copies and temporary files are written to the selected destination, which may be a network share or a synced folder. Queued jobs are session-only. By default, started copies keep local SQLite records of paths, identities, errors and progress. Verification or resuming may store SHA-256 digests. Partial files may remain at the destination. On shares without exclusive rename, a newly created file may be visible under its final name before verification finishes. Forgetting a record removes recovery information without removing files. Copy history is excluded from hard link retention and JSON exports. Hard link history, including paths, is stored in a local SQLite database by default. Turn off recording in Settings → History to keep new tasks session-only. Existing records remain until removed. Preferences can retain folder paths independently.
 

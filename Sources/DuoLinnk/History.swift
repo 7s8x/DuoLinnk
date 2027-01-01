@@ -11,6 +11,8 @@ struct History:View {
     @State private var searchTask:Task<Void,Never>?
     @State private var searching = false
     @State var proposal:Job?
+    @State private var review:Job?
+    @State private var resume:Job?
     var rows:[Job] {
         m.jobs.filter { j in
             (filter == 0 || (filter == 1 ? j.problems>0 || j.status != "成功" : j.verified == nil)) &&
@@ -52,6 +54,9 @@ struct History:View {
                     .onReceive(m.focusSearch){page in if page == 2 {searchFocused = true}}
                 if searching {ProgressView().controlSize(.small)}
             }
+            if m.damagedLinkRecords > 0 {
+                Text(m.ui.format("有 %lld 条硬链接历史损坏，已跳过并保留原始数据。",m.damagedLinkRecords)).foregroundColor(.attention)
+            }
             if m.jobs.isEmpty {
                 Empty(symbol:"clock.arrow.circlepath",title:"暂无任务",caption:"完成创建后，可在这里查看报告和重新核验").padding(.bottom,24)
             } else if visible.isEmpty {
@@ -60,7 +65,7 @@ struct History:View {
                 Table(visible,selection:$m.selected) {
                     TableColumn("任务名称"){j in Label(j.name,systemImage:"folder.fill").lineLimit(1).help(j.name)}
                     TableColumn("创建时间"){j in Text(j.date.formatted(.dateTime.year().month().day().hour().minute().locale(m.prefs.locale)))}.width(165)
-                    TableColumn("文件数"){j in Text(String(j.files.count))}.width(65)
+                    TableColumn("文件数"){j in Text(j.files.count.formatted())}.width(65)
                     TableColumn("创建结果"){ j in Text(LocalizedStringKey(j.status)) }.width(88)
                     TableColumn("最近核验"){j in Text(m.ui.message(j.summary)).foregroundColor(j.verified == nil ? .secondary:j.problems>0 ? .attention:.good)}.width(105)
                 }.environment(\.defaultMinListRowHeight,36).tableStyle(.inset(alternatesRowBackgrounds:false)).clipShape(RoundedRectangle(cornerRadius:12)).frame(minHeight:95)
@@ -91,9 +96,9 @@ struct History:View {
             }
             if let s = j.sources.first {PathRow(url:s.url,label:m.ui.format("来源 · 共 %lld 项",j.sources.count))}
             PathRow(url:j.dest,label:"目标")
-            let candidates = j.candidates.count
+            let candidates = j.verified == nil ? 0 : j.candidates.count
             let extras = j.extras
-            Stats(values:[j.files.filter{$0.check=="仍关联"}.count,j.additions,candidates-j.additions,extras,max(0,j.problems-candidates-extras)], names:["仍有关联","新增待建","缺失待补","目标额外","其他待处理"],icons:["link","plus","doc.badge.ellipsis","doc.badge.plus","exclamationmark.triangle"])
+            Stats(values:[j.files.filter{$0.check=="仍关联"}.count,j.additions,candidates-j.additions,extras,max(0,j.problems-candidates-extras)], names:["仍有关联","新增待建","缺失待补","目标额外","其他待处理"],icons:["link","plus","doc.badge.ellipsis","doc.badge.plus","exclamationmark.triangle"],measured:j.verified != nil)
             Divider()
             ScrollView {
                 LazyVStack(spacing:9) {
@@ -107,6 +112,10 @@ struct History:View {
                             Text(m.ui.message(e.result)).lineLimit(1).help(m.ui.message(e.result))
                             Text(LocalizedStringKey(e.check)).foregroundColor(e.check=="仍关联" ? .good:.attention)
                             Button { NSWorkspace.shared.activateFileViewerSelecting([fact(e.dst) == nil ? e.src:e.dst]) } label:{ Image(systemName:"folder") }.buttonStyle(.plain).help("在 Finder 中显示").accessibilityLabel("在 Finder 中显示")
+                            if e.linked, let backup = e.linkBackup {
+                                Button {NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath:backup)])}
+                                label:{Image(systemName:"archivebox")}.help(m.ui("原文件备份")+" · "+backup)
+                            }
                             Button("查询"){m.scan([e.targetOnly || fact(e.src) == nil ? e.dst:e.src])}.buttonStyle(.link)
                         }
                     }
@@ -114,13 +123,30 @@ struct History:View {
             }.frame(height:94)
         }.padding(16).card()
         HStack {
-            if detailFilter == 2 { Text("额外文件仅供查看，不会删除或补链。").foregroundStyle(.secondary) }
+            if j.verified == nil { Text("待核验，核验后显示统计").font(.callout).foregroundStyle(.secondary) }
+            else if detailFilter == 2 { Text("额外文件仅供查看，不会删除或补链。").foregroundStyle(.secondary) }
             else if let n = j.repairCount, let date = j.lastRepair { Text(m.ui.format("上次补建 %lld 项",n)+" · "+date.formatted(.dateTime.month().day().hour().minute().locale(m.prefs.locale))).foregroundStyle(.secondary) }
             else { Text("核验来源新增和目标额外文件").foregroundStyle(.secondary) }
             Spacer()
+            if j.entries.contains(where:{$0.linkBackup != nil && !$0.linked}) {
+                Button("检查转换"){review = j}.disabled(m.links.count > 0)
+            }
+            if j.resumable {
+                Button("继续创建"){
+                    if m.sources.isEmpty {m.continueLinks(j)} else {resume = j}
+                }.disabled(m.links.count > 0)
+            }
             Button("重新核验"){m.verify(j)}
-            Button("预览补链 (\(j.candidates.count))"){proposal = j}.buttonStyle(.borderedProminent).disabled(j.candidates.isEmpty)
-        }.padding(.bottom,14).sheet(item:$proposal){ job in RepairSheet(job:job){ entries in proposal = nil; m.repair(job,entries:entries) }.environment(\.locale,m.prefs.locale) }.alert(m.ui("忘记这条历史记录？"),isPresented:$forget) {
+            if j.verified != nil {
+                Button("预览补链 (\(j.candidates.count))"){proposal = j}.buttonStyle(.borderedProminent).disabled(j.candidates.isEmpty)
+            }
+        }.padding(.bottom,14)
+        .sheet(item:$review){job in ConversionReview(m:m,job:job).environment(\.locale,m.prefs.locale)}
+        .alert(m.ui("替换当前硬链接草稿？"),isPresented:Binding(get:{resume != nil},set:{if !$0 {resume = nil}}),presenting:resume){ old in
+            Button("取消",role:.cancel){}
+            Button("继续创建"){m.continueLinks(old)}
+        } message:{_ in Text("重新预检并生成新草稿，不沿用之前的转换授权。")}
+        .sheet(item:$proposal){ job in RepairSheet(job:job){ entries in proposal = nil; m.repair(job,entries:entries) }.environment(\.locale,m.prefs.locale) }.alert(m.ui("忘记这条历史记录？"),isPresented:$forget) {
             Button(m.ui("取消"),role:.cancel){}
             Button(m.ui("忘记"),role:.destructive) {
                 do { if m.temporary.remove(j.id) == nil { try Store().forget(j.id) }; m.jobs.removeAll{$0.id==j.id};m.selected=m.jobs.first?.id }
@@ -169,5 +195,77 @@ struct RepairSheet:View {
                 Button("确认补建 \(selected.count) 项"){apply(selected)}.buttonStyle(.borderedProminent).disabled(selected.isEmpty)
             }
         }.padding(24).frame(width:740,height:480).background(Color(nsColor:.windowBackgroundColor))
+    }
+}
+
+private struct ConversionReview:View {
+    @ObservedObject var m:Model
+    let job:Job
+    @Environment(\.dismiss) var dismiss
+    @State private var states:[(Entry,ConversionState,URL?,URL?)]?
+    @State private var candidate:Entry?
+    @State private var recycling:StageChoice?
+    private struct StageChoice { let row:Entry; let url:URL }
+    var body:some View {
+        VStack(alignment:.leading,spacing:14) {
+            Text("检查转换").font(.title2.bold())
+            Text("仅在目标缺失且备份校验通过时恢复。临时链接也会计入来源的链接数。").foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+            if let states {
+                List(states.indices,id:\.self) { index in
+                    let (row,state,backup,stage) = states[index]
+                    VStack(alignment:.leading,spacing:6) {
+                        Text(row.dst.path).lineLimit(1).truncationMode(.middle).help(row.dst.path)
+                        HStack {
+                            Text(m.ui(state.rawValue)).foregroundColor(state == .complete || state == .restored ? .good:.attention)
+                            Spacer()
+
+                            if let backup {
+                                Button("原文件备份"){NSWorkspace.shared.activateFileViewerSelecting([backup])}
+                            }
+                            if state == .missing {Button("恢复原件"){candidate = row}}
+                        }.buttonStyle(.borderless)
+                        if let stage {
+                            HStack {
+                                Image(systemName:"link").foregroundStyle(.secondary)
+                                Text(stage.lastPathComponent).lineLimit(1).truncationMode(.middle).help(stage.path)
+                                Spacer()
+                                Button("定位临时链接"){NSWorkspace.shared.activateFileViewerSelecting([stage])}
+                                Button("移到废纸篓…"){recycling = StageChoice(row:row,url:stage)}
+                                    .disabled(state == .missing || state == .review)
+                            }.buttonStyle(.borderless).font(.callout)
+                        }
+                    }.padding(.vertical,6)
+                }
+            } else {ProgressView().frame(maxWidth:.infinity,maxHeight:.infinity)}
+            HStack {Spacer();Button("关闭"){dismiss()}.keyboardShortcut(.cancelAction)}
+        }.padding(20).frame(width:680,height:390)
+        .task {
+            let snapshot = job, history = m.jobs
+            states = await Task.detached {
+                let engine = Engine()
+                return snapshot.conversionRecords.map { row -> (Entry,ConversionState,URL?,URL?) in
+                    let state = engine.conversionState(row,job:snapshot)
+                    let newer = state == .review || state == .restored ? engine.laterBackup(row,job:snapshot,history:history) : nil
+                    let backup = newer ?? (state == .missing || state == .complete ? row.linkBackup.map{URL(fileURLWithPath:$0)} : nil)
+                    return (row,newer == nil ? state : .complete,backup,engine.temporaryLink(row,job:snapshot))
+                }
+            }.value
+        }
+        .alert(m.ui("将临时链接移到废纸篓？"),isPresented:Binding(get:{recycling != nil},set:{if !$0 {recycling = nil}}),presenting:recycling) { choice in
+            Button("取消",role:.cancel){}
+            Button("移到废纸篓",role:.destructive){
+                let history = m.jobs
+                dismiss()
+                m.perform("正在检查临时链接…",{ engine in
+                    try engine.recycleTemporary(choice.row,job:job,expected:choice.url,history:history)
+                }) { _,_ in m.error = m.ui("临时链接已移到废纸篓") }
+            }
+        } message:{ choice in
+            Text(m.ui("仅移动下列临时链接，保留来源、目标和备份。在废纸篓中它仍可能计入链接数。")+"\n"+choice.url.path)
+        }
+        .alert(m.ui("恢复原件"),isPresented:Binding(get:{candidate != nil},set:{if !$0 {candidate = nil}}),presenting:candidate) { row in
+            Button("取消",role:.cancel){}
+            Button("恢复原件"){dismiss();m.restoreLinkOriginal(row,job:job)}
+        } message:{ row in Text(m.ui("将备份移回原位置，不覆盖现有文件。")+"\n"+row.dst.path) }
     }
 }

@@ -1,6 +1,6 @@
 # Smart Copy on macOS
 
-Open Copy (⌘4), add files or folders, choose an existing destination and review the proposed paths. Start the copy or add it to the queue. Advanced settings apply to one job. Quitting discards waiting jobs. Cancelling a running job keeps completed files and allows the next job to start.
+Open Copy (⌘2), add files or folders, choose an existing destination and review the proposed paths. Start the copy or add it to the queue. Advanced settings apply to one job. Quitting discards waiting jobs. Cancelling a running job keeps completed files and allows the next job to start.
 
 ## Choosing a mode
 

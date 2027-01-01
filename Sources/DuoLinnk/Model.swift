@@ -9,6 +9,7 @@ import Combine
     @Published var prefs = Preferences() {
         didSet {
             if oldValue.record && !prefs.record {
+                for i in links.queue.indices {links.queue[i].record = false}
                 for i in copies.queue.indices where !copies.queue[i].recovery {
                     copies.queue[i].persist = false
                     copies.queue[i].resume = false
@@ -34,6 +35,8 @@ import Combine
         return (scopes + prefs.folders.map{URL(fileURLWithPath:$0,isDirectory:true)}).filter{seen.insert($0.path).inserted}
     }
     @Published var showCopies = false
+    @Published var linkHistoryView = UUID()
+    @Published var damagedLinkRecords = 0
     @Published var damagedCopyRecords = 0
     @Published var copyRecords = [TransferRecord]()
     @Published var copyReview:CopyReview?
@@ -43,7 +46,7 @@ import Combine
     var copyGate = CopyGate()
     var copyScan:Task<Void,Never>?
     var copyTask:Task<Void,Never>?
-    @Published var page = 0
+    @Published var page = Preferences().start
     let focusSearch = PassthroughSubject<Int,Never>()
     @Published var busy = ""
     @Published var error = ""
@@ -63,7 +66,14 @@ import Combine
     @Published var search = "" { didSet { refreshRows(delay:true) } }
     @Published var sources:[Source] = []
     @Published var dest:URL?
-    @Published var plan:Job?
+    @Published var links = LinkWorkspace()
+    var linkTask:Task<Void,Never>?
+    var linkGate = CopyGate()
+    @Published var conversions = [String:LinkComparison]()
+    @Published var linkHidden:Bool?
+    @Published var linkStrict:Bool?
+    @Published var linkStorage:StorageCheck?
+    @Published var plan:Job? {didSet {conversions = [:]}}
     @Published var jobs:[Job] = []
     @Published var selected:UUID?
     var time = Date()
@@ -100,7 +110,7 @@ import Combine
         prefs = Preferences.load()
         page = prefs.start; deep = prefs.recursive; dest = prefs.defaultDestination
         refreshCopyHistory()
-        do { jobs = try Store().load(); selected = jobs.first?.id }
+        do { jobs = try Store().load {self.damagedLinkRecords += 1}; selected = jobs.first?.id }
         catch { self.error = error.localizedDescription }
     }
     func perform<T>(_ status:String,_ work:@escaping (Engine)throws->T, finish:@escaping (T,Bool)->Void) {
@@ -142,10 +152,17 @@ import Combine
         }
     }
     func preview() {
+        links.showing = false
         plan = nil
         guard let d = dest, !sources.isEmpty else { return }
-        let s = sources, options = prefs
-        perform("正在预检…",{try $0.plan(s,d,skipHidden:options.skipHidden,stopOnConflict:options.stopOnConflict)}) { j,_ in self.plan = j }
+        let s = sources, hidden = linkHidden ?? prefs.skipHidden
+        perform("正在预检…",{engine in
+            (try engine.plan(s,d,skipHidden:hidden),try StorageCheck.inspect(d))
+        }) { result,cancelled in
+            guard !cancelled, self.sources == s, self.dest == d, hidden == (self.linkHidden ?? self.prefs.skipHidden) else {return}
+            self.linkStorage = result.1
+            self.plan = result.0
+        }
     }
     func add(_ urls:[URL]) {
         for url in urls where !sources.contains(where:{$0.url.path == url.path}) { sources.append(Source(url:url)) }
@@ -161,16 +178,6 @@ import Combine
             sources.append(Source(url:u,prefix:prefix))
         }
         page = 1; preview()
-    }
-    func create() {
-        guard let p = plan else { return }
-        plan = nil
-        let record = prefs.record
-        perform("创建中…",{ engine in try engine.execute(p){ if record {try Store().save($0)} } }) { job,_ in
-            if !record { self.temporary.insert(job.id) }
-            CompletionNotice.send(self,self.ui("创建任务")+" · "+self.ui(job.status))
-            self.jobs.insert(job,at:0); self.selected = job.id; self.page = 2
-        }
     }
     func verify(_ j:Job) {
         let save = saveHistory

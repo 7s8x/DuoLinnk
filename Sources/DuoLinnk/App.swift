@@ -14,7 +14,8 @@ import UniformTypeIdentifiers
 }
 
 let tabs = ["查询","硬链接","历史","复制"]
-let workspaceOrder = [0,3,1,2]
+// Page IDs are persisted. Only the display order and shortcut positions change.
+let workspaceOrder = [1,3,0,2]
 let symbols = ["magnifyingglass","link","clock.arrow.circlepath","doc.on.doc"]
 @main struct DuoLinnkApp: App {
     @NSApplicationDelegateAdaptor(SystemBridge.self) var bridge
@@ -27,7 +28,7 @@ let symbols = ["magnifyingglass","link","clock.arrow.circlepath","doc.on.doc"]
                 .environment(\.locale,model.prefs.locale)
                 .preferredColorScheme(theme == 0 ? nil : theme == 1 ? .light : .dark)
                 .onAppear { bridge.reveal = { openWindow(id:"main") } }
-                .interactiveDismissDisabled(model.running || model.copyTask != nil)
+                .interactiveDismissDisabled(model.running || model.copyTask != nil || model.linkTask != nil)
         }
         .windowToolbarStyle(.unified(showsTitle: false))
         .defaultSize(width:1120,height:742)
@@ -42,10 +43,12 @@ let symbols = ["magnifyingglass","link","clock.arrow.circlepath","doc.on.doc"]
                 Button(model.ui("搜索当前列表")){model.focusSearch.send(model.page)}.keyboardShortcut("f")
                     .disabled(model.running || (model.page != 2 && (model.page != 0 || model.compare || model.inputs.isEmpty)))
                 Button(model.ui("刷新查询")){model.scan()}.keyboardShortcut("r").disabled(model.page != 0 || model.compare || model.inputs.isEmpty || model.running)
-                Button(model.ui("取消任务")){if model.page == 3 && model.copyTask != nil {model.cancelCopy()} else {model.task?.cancel()}}.keyboardShortcut(".").disabled(!model.running && !(model.page == 3 && model.copyTask != nil))
+                Button(model.ui("取消任务")){if model.page == 1 && model.linkTask != nil && !model.running {model.cancelLinks()} else if model.page == 3 && model.copyTask != nil {model.cancelCopy()} else {model.task?.cancel()}}.keyboardShortcut(".").disabled(!model.running && !(model.page == 3 && model.copyTask != nil) && !(model.page == 1 && model.linkTask != nil))
                 Divider()
-                ForEach(workspaceOrder,id:\.self) { i in
-                    Button(model.ui(tabs[i])) { model.selectWorkspace(i) }.keyboardShortcut(KeyEquivalent(Character(String(i+1))))
+                ForEach(workspaceOrder.indices,id:\.self) { position in
+                    let page = workspaceOrder[position]
+                    Button(model.ui(tabs[page])) { model.selectWorkspace(page) }
+                        .keyboardShortcut(KeyEquivalent(Character(String(position + 1))))
                 }
                 Button(model.ui("导出 CSV")) { model.export() }.keyboardShortcut("e").disabled(model.running || model.filtering || model.visible.isEmpty || model.page != 0 || model.compare)
             }
@@ -136,14 +139,16 @@ struct Shell:View {
                         Button { m.selectWorkspace(i) } label:{
                             HStack(spacing:12) {
                                 Image(systemName:symbols[i]).frame(width:20).foregroundColor(m.page == i ? .white:.blue)
-                                Text(LocalizedStringKey(tabs[i])); Spacer()
-                                if i == 3 && m.copies.count > 0 { Text(String(m.copies.count)).font(.caption.bold()).padding(.horizontal,7).padding(.vertical,2).background(.secondary.opacity(0.18),in:Capsule()) }
+                                Text(LocalizedStringKey(tabs[i])).lineLimit(1).minimumScaleFactor(0.8); Spacer(minLength:0)
+                                let count = i == 1 ? m.links.count : i == 3 ? m.copies.count : 0
+                                if count > 0 { Text(String(count)).font(.caption.bold()).padding(.horizontal,7).padding(.vertical,2).background(.secondary.opacity(0.18),in:Capsule()) }
                             }.padding(.horizontal,14).frame(height:42).contentShape(Rectangle())
                         }.buttonStyle(.plain).foregroundColor(m.page == i ? .white:.primary)
                         .background(m.page == i ? Color.selectionBlue:Color.clear,in:RoundedRectangle(cornerRadius:12))
                         .accessibilityAddTraits(m.page == i ? .isSelected:[])
                     }
                     Spacer()
+                    if m.links.active != nil { LinkMini(m:m) }
                     if m.copies.active != nil { CopyMini(m:m) }
                     Divider()
                     if #available(macOS 14,*) {
@@ -171,16 +176,16 @@ struct Shell:View {
                     } else if m.page == 3 {
                         CopyTabs(m:m)
                     } else if m.page == 1 {
-                        Button("清空选择") { m.sources = []; m.dest = m.prefs.defaultDestination; m.plan = nil }.disabled(m.running)
+                        LinkTabs(m:m)
                     }
                 }.frame(height:62)
                 ZStack {
                     if m.page == 3 { CopyPage(m:m) }
                     Query(m:m).visible(m.page == 0)
-                    Creation(m:m).visible(m.page == 1)
-                    History(m:m).visible(m.page == 2 && !m.showCopies)
+                    if m.page == 1 { Creation(m:m) }
+                    History(m:m).id(m.linkHistoryView).visible(m.page == 2 && !m.showCopies)
                     if m.page == 2 && m.showCopies {CopyHistory(m:m)}
-                }.disabled(m.running && m.page != 3)
+                }.disabled(m.running && m.page != 3 && !(m.page == 1 && m.links.showing))
                 if m.running {
                     HStack { ProgressView().controlSize(.small); Text(m.busy).lineLimit(1).truncationMode(.middle).help(m.busy); Spacer(); Button("取消任务") { m.task?.cancel() } }.padding(.vertical,12)
                 }
@@ -205,6 +210,7 @@ extension View {
 }
 struct Stats:View {
     let values:[Int],names:[String],icons:[String]
+    var measured = true
     @Environment(\.colorScheme) private var scheme
     var colors:[Color] {
         scheme == .dark ? [.cyan,.mint,Color(red:0.82,green:0.62,blue:1),.attention,.pink] :
@@ -216,7 +222,7 @@ struct Stats:View {
                 if i>0 { Divider().frame(height:36) }
                 HStack(spacing:12) {
                     Image(systemName:icons[i]).font(.title3).foregroundColor(colors[i]).accessibilityHidden(true).frame(width:36,height:36).background(colors[i].opacity(0.12),in:Circle())
-                    VStack(alignment:.leading) { Text(String(values[i])).font(.title.bold()); Text(LocalizedStringKey(names[i])).font(.caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.82) }
+                    VStack(alignment:.leading) { Text(measured ? values[i].formatted() : "—").font(.title.bold()).lineLimit(1).minimumScaleFactor(0.7); Text(LocalizedStringKey(names[i])).font(.caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.82) }
                 }.frame(maxWidth:.infinity).accessibilityElement(children:.combine)
             }
         }.padding(.vertical,16)

@@ -426,7 +426,7 @@ struct CopyPage:View {
 }
 
 // Simple vector paths also work on hosts without a usable Metal device.
-private struct RateGraph:Shape {
+struct RateGraph:Shape {
     let samples:[Double]
     let filled:Bool
 

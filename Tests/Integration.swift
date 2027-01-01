@@ -4,6 +4,8 @@ import SwiftUI
     @MainActor static func main() async throws {
         let app = NSApplication.shared
         let m = Model(load:false)
+        precondition(m.page == 1 && m.prefs.start == workspaceOrder.first)
+        precondition(workspaceOrder.map { tabs[$0] } == ["硬链接","复制","查询","历史"])
         let bridge = SystemBridge()
         bridge.model = m
         bridge.applicationDidFinishLaunching(Notification(name:NSApplication.didFinishLaunchingNotification))
@@ -32,6 +34,75 @@ import SwiftUI
         try FileManager.default.createDirectory(at:dst,withIntermediateDirectories:false)
         try Data("one".utf8).write(to:a,options:.withoutOverwriting)
         try Data("two".utf8).write(to:b,options:.withoutOverwriting)
+        let links = Model(load:false)
+        let out = url.appendingPathComponent("link-output")
+        try FileManager.default.createDirectory(at:out,withIntermediateDirectories:false)
+        links.pauseLinks(true,all:true)
+        let firstLink = url.appendingPathComponent("队列第一集.txt")
+        let secondLink = url.appendingPathComponent("队列第二集.txt")
+        for source in [firstLink,secondLink] {
+            try Data("link".utf8).write(to:source,options:.withoutOverwriting)
+            links.sources = [Source(url:source)]
+            links.dest = out
+            links.preview()
+            await links.task?.value
+            links.enqueueLinks()
+        }
+        precondition(links.links.active == nil && links.links.queue.count == 2)
+        links.prefs.record = false
+        links.prefs.record = true
+        precondition(links.links.queue.allSatisfy{!$0.record})
+        links.pauseLinks(false,all:true)
+        while let worker = links.linkTask {await worker.value}
+        precondition(links.links.results.count == 2 && links.persisted.isEmpty)
+        precondition(links.links.results.allSatisfy{$0.counts.made == 1 && $0.status == "成功"})
+        precondition(fact(out.appendingPathComponent(firstLink.lastPathComponent))?.key == fact(firstLink)?.key)
+        links.showCopies = true
+        links.openLinkHistory()
+        precondition(!links.showCopies && links.page == 2 && links.selected == links.jobs.first?.id)
+        let existing = try Engine().plan([Source(url:firstLink)],out)
+        links.prefs.record = false
+        let unfinished = url.appendingPathComponent("pending-link")
+        try Data("pending".utf8).write(to:unfinished,options:.withoutOverwriting)
+        var stopped = try Engine().plan([Source(url:firstLink),Source(url:unfinished)],out,skipHidden:true)
+        stopped.status = "中断"
+        links.continueLinks(stopped)
+        await links.task?.value
+        precondition(links.page == 1 && links.plan?.id != stopped.id && links.plan?.entries.first?.result == "已关联")
+        precondition(links.conversions.isEmpty && links.links.count == 0)
+        let pendingLink = out.appendingPathComponent(unfinished.lastPathComponent)
+        precondition(links.linkHidden == true && fact(pendingLink) == nil)
+        links.enqueueLinks()
+        await links.linkTask?.value
+        precondition(fact(pendingLink)?.key == fact(unfinished)?.key && links.persisted.isEmpty)
+        precondition(links.links.results.first?.counts.made == 1 && links.links.results.first?.counts.skipped == 1)
+        print("PASS interruption opens a fresh draft, then skips existing and creates only pending links")
+        let filter = LinkFilter(index:2,term:"第一",collapsed:[],approved:[])
+        precondition(filter.match(existing).0 == [0])
+        let clash = url.appendingPathComponent("clash")
+        let occupied = out.appendingPathComponent("clash")
+        for f in [clash,occupied] {try Data("identical".utf8).write(to:f)}
+        links.prefs.record = false
+        links.sources = [Source(url:clash)]
+        links.dest = out
+        links.linkStrict = true
+        links.preview()
+        await links.task?.value
+        let reviewed = links.plan!
+        links.enqueueLinks()
+        precondition(links.linkTask == nil && links.plan != nil)
+        links.conversions[occupied.path] = try Engine().compareLink(reviewed.entries[0],root:reviewed.destKey)
+        links.enqueueLinks(confirmed:UUID())
+        precondition(links.linkTask == nil)
+        links.preview()
+        await links.task?.value
+        precondition(links.conversions.isEmpty)
+        let currentPlan = links.plan!
+        links.conversions[occupied.path] = try Engine().compareLink(currentPlan.entries[0],root:currentPlan.destKey)
+        links.enqueueLinks(confirmed:currentPlan.id)
+        await links.linkTask?.value
+        precondition(fact(occupied)?.key == fact(clash)?.key && links.links.results.first?.backups.count == 1)
+        print("PASS hard link drafts, queue pause, serial execution, privacy, filtering and history")
         let spec = try PropertyListSerialization.propertyList(from:Data(contentsOf:URL(fileURLWithPath:"Info.plist")),format:nil) as! [String:Any]
         let services = spec["NSServices"] as! [[String:Any]]
         precondition(services.count == FinderAction.allCases.count)
@@ -67,7 +138,7 @@ import SwiftUI
         precondition(files.isEmpty && fact(a)?.count == 1 && fact(b)?.count == 1)
         precondition(bridge.applicationDockMenu(app)?.items.count == 4)
         precondition(bridge.applicationShouldTerminate(app) == .terminateNow)
-        precondition(bridge.applicationDockMenu(app)?.items.map(\.tag) == [0,3,1,2])
+        precondition(bridge.applicationDockMenu(app)?.items.map(\.tag) == [1,3,0,2])
         precondition(m.copies.automatic && m.copies.options.incremental)
         m.copies.destination = dst
         m.copies.mode = .physical
