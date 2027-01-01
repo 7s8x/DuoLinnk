@@ -21,6 +21,8 @@ import SwiftUI
         model.inputs = [src]; model.report = e.report([src],deep:true,scopes:[dst])
         model.results = QueryRows(model.report.hits); model.selection = [model.report.hits.first!.id]
         for n in 0..<34 {
+            print("Rendering preview",n)
+            fflush(stdout)
             let page = n >= 28 ? 0 : n < 13 ? n : [0,1,2,4,8,0,1,2,4,0,1,2,4,3,10][n-13]
             let dark = (13...21).contains(n) || n == 29 || n == 30
             model.prefs.language = n == 9 || (13...17).contains(n) || (22...27).contains(n) || n == 30 || n == 31 || n == 33 ? "en" : "zh-Hans"

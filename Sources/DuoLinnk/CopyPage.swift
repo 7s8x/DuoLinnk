@@ -417,22 +417,34 @@ struct CopyPage:View {
             Text(m.ui(c.progress.method)).foregroundStyle(.secondary)
         }
         if !c.rates.isEmpty {
-            Canvas {ctx,size in
-                let samples = c.rates
-                guard !samples.isEmpty else {return}
-                let peak = max(1,samples.max() ?? 0)
-                var line = Path()
-                for (index,value) in samples.enumerated() {
-                    let point = CGPoint(x:size.width*Double(index+1)/60,y:size.height*(1-0.9*value/peak))
-                    if index == 0 {line.move(to:CGPoint(x:0,y:point.y))}
-                    line.addLine(to:point)
-                }
-                ctx.stroke(line,with:.color(.blue),lineWidth:2)
-                line.addLine(to:CGPoint(x:size.width*Double(samples.count)/60,y:size.height))
-                line.addLine(to:CGPoint(x:0,y:size.height))
-                line.closeSubpath()
-                ctx.fill(line,with:.color(.blue.opacity(0.12)))
+            ZStack {
+                RateGraph(samples:c.rates,filled:true).fill(Color.blue.opacity(0.12))
+                RateGraph(samples:c.rates,filled:false).stroke(Color.blue,lineWidth:2)
             }.frame(height:95).background(Color.blue.opacity(0.05),in:RoundedRectangle(cornerRadius:8))
         }
+    }
+}
+
+// Simple vector paths also work on Intel hosts without a usable Metal device.
+private struct RateGraph:Shape {
+    let samples:[Double]
+    let filled:Bool
+
+    func path(in rect:CGRect) -> Path {
+        var line = Path()
+        guard !samples.isEmpty else {return line}
+        let peak = max(1,samples.max() ?? 0)
+        for (index,value) in samples.enumerated() {
+            let point = CGPoint(x:rect.minX + rect.width*Double(index+1)/60,
+                                y:rect.minY + rect.height*(1-0.9*value/peak))
+            if index == 0 {line.move(to:CGPoint(x:rect.minX,y:point.y))}
+            line.addLine(to:point)
+        }
+        if filled {
+            line.addLine(to:CGPoint(x:rect.minX + rect.width*Double(samples.count)/60,y:rect.maxY))
+            line.addLine(to:CGPoint(x:rect.minX,y:rect.maxY))
+            line.closeSubpath()
+        }
+        return line
     }
 }
