@@ -9,6 +9,24 @@ import SwiftUI
         bridge.applicationDidFinishLaunching(Notification(name:NSApplication.didFinishLaunchingNotification))
         precondition((app.servicesProvider as? SystemBridge) === bridge)
         let url = URL(fileURLWithPath:CommandLine.arguments[1],isDirectory:true)
+        let queueDB = url.appendingPathComponent("queue.sqlite")
+        let queueModel = Model(load:false,transferFile:queueDB)
+        queueModel.prefs.record = true
+        let output = url.appendingPathComponent("queue")
+        try FileManager.default.createDirectory(at:output,withIntermediateDirectories:false)
+        for i in 1...3 {
+            let src = url.appendingPathComponent("input-\(i)")
+            try Data("sample".utf8).write(to:src)
+            if i == 3 {queueModel.prefs.record = false}
+            queueModel.copies.preview = try Engine().planCopy([Source(url:src)],to:output,mode:.physical)
+            queueModel.enqueueCopy()
+        }
+        queueModel.prefs.record = true
+        precondition(queueModel.copies.queue.count == 2 && queueModel.copies.queue.allSatisfy{!$0.persist && !$0.resume})
+        while let worker = queueModel.copyTask {await worker.value}
+        let rows = try TransferStore(queueDB).list()
+        precondition(rows.count == 1 && rows[0].title.contains("input-1") && queueModel.copies.completed.count == 3)
+        print("PASS pending copies stay private after re-enabling history")
         let dst = url.appendingPathComponent("目标",isDirectory:true)
         let a = url.appendingPathComponent("第一集.txt"), b = url.appendingPathComponent("第二集.txt")
         try FileManager.default.createDirectory(at:dst,withIntermediateDirectories:false)
@@ -47,8 +65,75 @@ import SwiftUI
         precondition(m.inputs.count == 2 && m.report.stats.total == 2)
         let files = try FileManager.default.contentsOfDirectory(atPath:dst.path)
         precondition(files.isEmpty && fact(a)?.count == 1 && fact(b)?.count == 1)
-        precondition(bridge.applicationDockMenu(app)?.items.count == 3)
+        precondition(bridge.applicationDockMenu(app)?.items.count == 4)
         precondition(bridge.applicationShouldTerminate(app) == .terminateNow)
+        precondition(bridge.applicationDockMenu(app)?.items.map(\.tag) == [0,3,1,2])
+        precondition(m.copies.automatic && m.copies.options.incremental)
+        m.copies.destination = dst
+        m.copies.mode = .physical
+        m.addCopies([Source(url:a)])
+        await m.copyScan?.value
+        precondition(m.page == 3 && m.copies.preview?.count == 1 && m.sources.count == 2)
+        m.enqueueCopy()
+        precondition(m.copies.automatic && m.copies.active?.mode == .physical)
+        let first = m.copyTask
+        m.copies.preview = try Engine().planCopy([Source(url:b)],to:dst,mode:.physical)
+        m.enqueueCopy()
+        precondition(m.copies.count == 2 && m.copies.showingTransfers)
+        await first?.value
+        await m.copyTask?.value
+        precondition(m.copies.completed.count == 2 && m.copies.completed.allSatisfy{$0.progress.finished == 1})
+        precondition(m.copies.count == 0 && m.jobs.isEmpty)
+        precondition(fact(a)?.key != fact(dst.appendingPathComponent(a.lastPathComponent))?.key)
+        print("PASS independent drafts, Dock ordering, two serial copies and session results")
+        let database = url.appendingPathComponent("copy-test.sqlite")
+        let recorded = Model(load:false,transferFile:database)
+        let recDest = url.appendingPathComponent("history")
+        try FileManager.default.createDirectory(at:recDest,withIntermediateDirectories:false)
+        recorded.copies.verify = true
+        recorded.copies.preview = try Engine().planCopy([Source(url:a)],to:recDest,mode:.smart)
+        recorded.enqueueCopy()
+        await recorded.copyTask?.value
+        let launched = Model(load:false,transferFile:database)
+        launched.refreshCopyHistory()
+        precondition(launched.copyRecords.count == 1 && launched.copyRecords[0].verified == 1)
+        let id = launched.copyRecords[0].id
+        let saved = recDest.appendingPathComponent(a.lastPathComponent)
+        try FileManager.default.moveItem(at:saved,to:url.appendingPathComponent("moved"))
+        launched.inspectCopy(id,strict:false)
+        await launched.task?.value
+        precondition(launched.copyReview?.eligible == [saved.path])
+        launched.repairCopy([saved.path])
+        await launched.copyTask?.value
+        precondition(launched.copyRecords.count == 1 && launched.copyRecords[0].status == "补传完成")
+        launched.inspectCopy(id,strict:true)
+        await launched.task?.value
+        precondition(launched.copyReview?.states[saved.path] == "校验通过")
+        precondition(launched.copyRecords.first?.checkedCount == 1 && launched.copyRecords.first?.checkedIssues == 0)
+        launched.prefs.record = false
+        launched.copies.preview = try Engine().planCopy([Source(url:b)],to:recDest,mode:.physical)
+        launched.enqueueCopy()
+        await launched.copyTask?.value
+        launched.refreshCopyHistory()
+        precondition(launched.copyRecords.count == 1 && launched.copies.completed.first?.progress.finished == 1)
+        print("PASS copy history reload, selective recovery, strict verification and session-only privacy")
+        try Data("older".utf8).write(to:saved)
+        launched.copies.options = CopyOptions(incremental:true,strict:true)
+        launched.copies.destination = recDest
+        launched.addCopies([Source(url:a)])
+        await launched.copyScan?.value
+        launched.copies.preview?.selectReplacements([saved.path])
+        let revision = launched.copies.preview!.id
+        launched.enqueueCopy()
+        precondition(launched.copies.count == 0)
+        launched.copies.preview?.selectReplacements([])
+        launched.copies.preview?.selectReplacements([saved.path])
+        launched.enqueueCopy(confirmed:revision)
+        precondition(launched.copies.count == 0)
+        launched.enqueueCopy(confirmed:launched.copies.preview!.id)
+        await launched.copyTask?.value
+        precondition(launched.copies.completed.first?.progress.backups.count == 1)
+        print("PASS replacement confirmation scoped to current selection")
         m.busy = "test"
         precondition(receive(.destination,[dst]) != nil)
         precondition(m.prefs.notify != true)

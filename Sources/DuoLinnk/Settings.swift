@@ -10,9 +10,9 @@ struct PreferencesView:View {
     @State private var review:Review?
     @State private var checking = false
     @State private var release:URL?
-    private let names = ["通用","创建","查询","历史","Finder","存储兼容性","关于"]
+    private let names = ["通用","硬链接","查询","历史","Finder","存储兼容性","关于"]
     private let icons = ["gearshape","plus.circle","magnifyingglass","clock.arrow.circlepath","macwindow","externaldrive","info.circle"]
-    var version:String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.1" }
+    var version:String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.1.0" }
     struct Review:Identifiable {
         let id = UUID()
         let importing:Bool
@@ -101,7 +101,7 @@ struct PreferencesView:View {
         }
         Section {
             Picker("默认启动页面",selection:$m.prefs.start) {
-                ForEach(tabs.indices,id:\.self){i in Text(LocalizedStringKey(tabs[i])).tag(i)}
+                ForEach(workspaceOrder,id:\.self){i in Text(LocalizedStringKey(tabs[i])).tag(i)}
             }
         } footer:{Text("从 Finder 打开文件时，始终进入查询页面。")}
         Section {
@@ -170,7 +170,7 @@ struct PreferencesView:View {
                 Text("已保存 \(m.persisted.count) 项 · 到期 \(expired.count) 项");Spacer()
                 Button("查看到期记录…"){review=Review(importing:false,rows:expired)}.disabled(expired.isEmpty)
             }
-        } footer:{Text("关闭后，新任务仅在当前会话显示。到期记录需手动确认移除。")}
+        } footer:{Text("关闭后新任务仅本次有效，无法跨会话续传。保留期限和 JSON 备份仅适用于硬链接历史。")}
         Section {
             HStack {
                 Label("历史备份",systemImage:"externaldrive")
@@ -203,7 +203,7 @@ struct PreferencesView:View {
                 Text("macOS · v"+version).foregroundStyle(.secondary)
             }
             Spacer()
-            Link("隐私说明 ↗",destination:URL(string:"https://github.com/7s8x/DuoLinnk/blob/main/PRIVACY.md")!)
+            Link("隐私说明 ↗",destination:Bundle.main.url(forResource:"PRIVACY",withExtension:"md") ?? URL(string:"https://github.com/7s8x/DuoLinnk/blob/main/PRIVACY.md")!)
             Link("GitHub ↗",destination:URL(string:"https://github.com/7s8x/DuoLinnk")!)
         }
         Section {

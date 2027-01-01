@@ -8,6 +8,12 @@ import Combine
     var pendingOpen:Task<Void,Never>?
     @Published var prefs = Preferences() {
         didSet {
+            if oldValue.record && !prefs.record {
+                for i in copies.queue.indices where !copies.queue[i].recovery {
+                    copies.queue[i].persist = false
+                    copies.queue[i].resume = false
+                }
+            }
             if savePreferences {prefs.save()}
             if prefs.recursive != oldValue.recursive && inputs.isEmpty { deep = prefs.recursive }
             if prefs.destination != oldValue.destination && (dest == nil || dest?.path == oldValue.destination) {
@@ -27,6 +33,16 @@ import Combine
         var seen = Set<String>()
         return (scopes + prefs.folders.map{URL(fileURLWithPath:$0,isDirectory:true)}).filter{seen.insert($0.path).inserted}
     }
+    @Published var showCopies = false
+    @Published var damagedCopyRecords = 0
+    @Published var copyRecords = [TransferRecord]()
+    @Published var copyReview:CopyReview?
+    @Published var copyReviewID:UUID?
+    let transferFile:URL?
+    @Published var copies = CopyWorkspace()
+    var copyGate = CopyGate()
+    var copyScan:Task<Void,Never>?
+    var copyTask:Task<Void,Never>?
     @Published var page = 0
     let focusSearch = PassthroughSubject<Int,Never>()
     @Published var busy = ""
@@ -77,11 +93,13 @@ import Combine
     }
     var scopeText = ""
     private let savePreferences:Bool
-    init(load:Bool = true) {
+    init(load:Bool = true, transferFile:URL? = nil) {
+        self.transferFile = transferFile ?? (load ? TransferStore.location:nil)
         savePreferences = load
         guard load else { return }
         prefs = Preferences.load()
         page = prefs.start; deep = prefs.recursive; dest = prefs.defaultDestination
+        refreshCopyHistory()
         do { jobs = try Store().load(); selected = jobs.first?.id }
         catch { self.error = error.localizedDescription }
     }

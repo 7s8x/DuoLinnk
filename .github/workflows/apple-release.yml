@@ -1,48 +1,22 @@
-name: Intel Mac verification
-
+name: Verify Apple silicon release
 on:
-  pull_request:
-    branches: [main]
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  changes:
-    uses: ./.github/workflows/changes.yml
-
-  intel:
-    needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
-    name: Native Intel macOS 15
-    runs-on: macos-15-intel
-    timeout-minutes: 25
+  launch:
+    if: github.event_name == 'workflow_dispatch' || !github.event.release.prerelease
+    name: Launch published app on Apple silicon
+    runs-on: macos-15
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-      - name: Confirm native Intel host
-        run: |
-          sw_vers
-          uname -m
-          sysctl -n machdep.cpu.brand_string
-          test "$(uname -m)" = x86_64
-          sysctl -n machdep.cpu.brand_string | grep -i Intel
-          test "$(sysctl -in sysctl.proc_translated)" != 1
-          swift --version
-      - name: Build and validate metadata
-        run: |
-          plutil -lint Info.plist Resources/*/*.strings
-          swift build
-          lipo .build/debug/DuoLinnk -verify_arch x86_64
-      - name: Test filesystem and localization
-        run: zsh test.sh
-      - name: Check Finder service handlers and Dock menu
-        run: zsh integration.sh
-      - name: Render sample windows
-        run: zsh preview.sh
-      - name: Resolve the latest stable Universal release
+      - name: Confirm Apple silicon
+        run: test "$(uname -m)" = arm64
+      - name: Resolve the latest stable arm64 release
         id: stable
         shell: bash
         env:
@@ -52,8 +26,9 @@ jobs:
           release=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest")
           tag=$(jq -er 'select(.draft == false and .prerelease == false) | .tag_name' <<< "$release")
           [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+          if [[ "$GITHUB_EVENT_NAME" == release ]]; then test "$tag" = "$GITHUB_REF_NAME"; fi
           version=${tag#v}
-          zip="DuoLinnk-$version-macOS-Universal.zip"
+          zip="DuoLinnk-$version-macOS-arm64.zip"
           digest=$(jq -er --arg name "$zip" '
             [.assets[] | select(.name == $name and .state == "uploaded")] |
             select(length == 1) | .[0].digest' <<< "$release")
@@ -61,7 +36,7 @@ jobs:
           echo "Selected $tag ($zip)"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "sha256=${digest#sha256:}" >> "$GITHUB_OUTPUT"
-      - name: Verify and launch the published Universal app
+      - name: Verify and launch the published arm64 app
         shell: bash
         working-directory: ${{ runner.temp }}
         env:
@@ -70,7 +45,7 @@ jobs:
         run: |
           set -euo pipefail
           cd "$(mktemp -d "$RUNNER_TEMP/duolinnk.XXXXXXXX")"
-          zip="DuoLinnk-$VERSION-macOS-Universal.zip"
+          zip="DuoLinnk-$VERSION-macOS-arm64.zip"
           curl --fail --location --retry 2 --max-time 120 -o "$zip" \
             "https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION/$zip"
           echo "$SHA256  $zip" | shasum -a 256 -c -
@@ -80,7 +55,7 @@ jobs:
           test "$(plutil -extract CFBundleShortVersionString raw "$plist")" = "$VERSION"
           test "$(plutil -extract CFBundleIdentifier raw "$plist")" = com.7s8x.DuoLink
           binary=DuoLinnk.app/Contents/MacOS/DuoLinnk
-          lipo "$binary" -verify_arch x86_64 arm64
+          test "$(lipo -archs "$binary")" = arm64
           "$binary" &
           pid=$!
           sleep 8

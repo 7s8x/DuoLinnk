@@ -113,7 +113,8 @@ enum CompletionNotice {
 
     func applicationDockMenu(_ sender:NSApplication) -> NSMenu? {
         let menu = NSMenu()
-        for (index,name) in tabs.enumerated() {
+        for index in workspaceOrder {
+            let name = tabs[index]
             let item = menu.addItem(withTitle:model.ui(name),action:#selector(selectPage(_:)),keyEquivalent:"")
             item.target = self
             item.tag = index
@@ -122,24 +123,28 @@ enum CompletionNotice {
         return menu
     }
     @objc private func selectPage(_ sender:NSMenuItem) {
-        model.page = sender.tag
+        model.selectWorkspace(sender.tag)
         if model.page == 0 {model.compare = false}
         bringForward()
     }
 
     func applicationShouldTerminate(_ sender:NSApplication) -> NSApplication.TerminateReply {
-        guard model.running else {return .terminateNow}
+        guard model.running || model.copyTask != nil else {return .terminateNow}
         let alert = NSAlert()
         alert.messageText = model.ui("DuoLinnk 仍在处理任务")
-        alert.informativeText = model.ui("继续等待，或取消任务并在保存结果后退出。已建硬链接会保留。")
+        alert.informativeText = model.ui("退出将取消等待队列，保留已完成文件和已保存的续传进度。")
         alert.addButton(withTitle:model.ui("继续运行"))
         alert.addButton(withTitle:model.ui("取消任务并退出"))
         guard alert.runModal() == .alertSecondButtonReturn else {return .terminateCancel}
+        let copy = model.copyTask
+        model.copies.queue = []
+        model.cancelCopy()
         let task = model.task
         task?.cancel()
         Task { @MainActor in
+            await copy?.value
             await task?.value
-            sender.reply(toApplicationShouldTerminate:!model.running && model.error.isEmpty)
+            sender.reply(toApplicationShouldTerminate:!model.running && model.copyTask == nil && model.error.isEmpty)
         }
         return .terminateLater
     }

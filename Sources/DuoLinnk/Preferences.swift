@@ -18,7 +18,7 @@ struct Preferences: Codable,Equatable {
     static let key = "DuoLink.settings.1"
     static func load(_ defaults:UserDefaults = .standard) -> Self {
         guard let data = defaults.data(forKey:key),let value = try? JSONDecoder().decode(Self.self,from:data),
-              (0...2).contains(value.start) else {return Self()}
+              (0...3).contains(value.start) else {return Self()}
         var prefs = value
         if ["", "7s8x/duolink"].contains(prefs.repository.lowercased()) { prefs.repository = "7s8x/DuoLinnk" }
         return prefs

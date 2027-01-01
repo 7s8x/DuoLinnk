@@ -20,11 +20,51 @@ import SwiftUI
         model.jobs = [try e.verify(job)]; model.selected = job.id
         model.inputs = [src]; model.report = e.report([src],deep:true,scopes:[dst])
         model.results = QueryRows(model.report.hits); model.selection = [model.report.hits.first!.id]
-        for n in 0..<28 {
-            let page = n < 13 ? n : [0,1,2,4,8,0,1,2,4,0,1,2,4,3,10][n-13]
-            let dark = (13...21).contains(n)
-            model.prefs.language = n == 9 || (13...17).contains(n) || n >= 22 ? "en" : "zh-Hans"
+        for n in 0..<34 {
+            print("Rendering preview",n)
+            fflush(stdout)
+            let page = n >= 28 ? 0 : n < 13 ? n : [0,1,2,4,8,0,1,2,4,0,1,2,4,3,10][n-13]
+            let dark = (13...21).contains(n) || n == 29 || n == 30
+            model.prefs.language = n == 9 || (13...17).contains(n) || (22...27).contains(n) || n == 30 || n == 31 || n == 33 ? "en" : "zh-Hans"
             model.page = min(page,2)
+            if n >= 28 {
+                let target = root.appendingPathComponent("照片归档")
+                try fm.createDirectory(at:target,withIntermediateDirectories:true)
+                model.page = 3
+                model.copies.sources = [Source(url:src)]
+                model.copies.destination = target
+                if n == 28 {
+                    try fm.createDirectory(at:target.appendingPathComponent("纪录片"),withIntermediateDirectories:true)
+                    try Data("old".utf8).write(to:target.appendingPathComponent("纪录片/山海纪行 · 第1集.mkv"),options:.withoutOverwriting)
+                }
+                let p = try e.planCopy(model.copies.sources,to:target,mode:.smart,options:model.copies.options)
+                model.copies.preview = p
+                model.copies.showingTransfers = n == 29 || n == 31
+                var demo = try e.planCopy([Source(url:src)],to:target,mode:.physical)
+                demo.size = 86_000_000_000
+                demo.writes = demo.size
+                model.copies.active = demo
+                model.copies.queue = model.copies.showingTransfers ? [p] : []
+                model.copies.progress = CopyProgress(file:"山海纪行 · 第 8 集.mkv",method:"直接读写",finished:7,logical:53_300_000_000,transferred:53_300_000_000)
+                model.copies.rates = (0..<60).map{100_000_000 + sin(Double($0))*7_000_000}
+            }
+            if n >= 32 {
+                let db = try TransferStore(root.appendingPathComponent("preview.sqlite"))
+                if n == 32 {
+                    var preview = model.copies.preview!
+                    preview.persist = true
+                    preview.verify = true
+                    _ = try e.copy(preview,store:db)
+                    try fm.moveItem(at:preview.items.first{$0.method != nil}!.entry.dst,to:root.appendingPathComponent("missing-example"))
+                }
+                model.copyRecords = try db.list()
+                model.copyReviewID = model.copyRecords.first!.id
+                model.copyReview = try e.reviewCopy(model.copyReviewID!,store:db,strict:true)
+                model.page = 2
+                model.showCopies = true
+                model.copies.active = nil
+                model.copies.queue = []
+            }
             let base:AnyView
             switch page {
             case 0...2: base = AnyView(Shell(m:model))

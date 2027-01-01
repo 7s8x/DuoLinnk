@@ -13,8 +13,9 @@ import UniformTypeIdentifiers
     }
 }
 
-let tabs = ["查询","创建","历史"]
-let symbols = ["magnifyingglass","plus.circle","clock.arrow.circlepath"]
+let tabs = ["查询","硬链接","历史","复制"]
+let workspaceOrder = [0,3,1,2]
+let symbols = ["magnifyingglass","link","clock.arrow.circlepath","doc.on.doc"]
 @main struct DuoLinnkApp: App {
     @NSApplicationDelegateAdaptor(SystemBridge.self) var bridge
     @Environment(\.openWindow) private var openWindow
@@ -26,7 +27,7 @@ let symbols = ["magnifyingglass","plus.circle","clock.arrow.circlepath"]
                 .environment(\.locale,model.prefs.locale)
                 .preferredColorScheme(theme == 0 ? nil : theme == 1 ? .light : .dark)
                 .onAppear { bridge.reveal = { openWindow(id:"main") } }
-                .interactiveDismissDisabled(model.running)
+                .interactiveDismissDisabled(model.running || model.copyTask != nil)
         }
         .windowToolbarStyle(.unified(showsTitle: false))
         .defaultSize(width:1120,height:742)
@@ -41,10 +42,10 @@ let symbols = ["magnifyingglass","plus.circle","clock.arrow.circlepath"]
                 Button(model.ui("搜索当前列表")){model.focusSearch.send(model.page)}.keyboardShortcut("f")
                     .disabled(model.running || (model.page != 2 && (model.page != 0 || model.compare || model.inputs.isEmpty)))
                 Button(model.ui("刷新查询")){model.scan()}.keyboardShortcut("r").disabled(model.page != 0 || model.compare || model.inputs.isEmpty || model.running)
-                Button(model.ui("取消任务")){model.task?.cancel()}.keyboardShortcut(".").disabled(!model.running)
+                Button(model.ui("取消任务")){if model.page == 3 && model.copyTask != nil {model.cancelCopy()} else {model.task?.cancel()}}.keyboardShortcut(".").disabled(!model.running && !(model.page == 3 && model.copyTask != nil))
                 Divider()
-                ForEach(0..<3,id:\.self) { i in
-                    Button(model.ui(tabs[i])) { model.page = i }.keyboardShortcut(KeyEquivalent(Character(String(i+1))))
+                ForEach(workspaceOrder,id:\.self) { i in
+                    Button(model.ui(tabs[i])) { model.selectWorkspace(i) }.keyboardShortcut(KeyEquivalent(Character(String(i+1))))
                 }
                 Button(model.ui("导出 CSV")) { model.export() }.keyboardShortcut("e").disabled(model.running || model.filtering || model.visible.isEmpty || model.page != 0 || model.compare)
             }
@@ -131,17 +132,20 @@ struct Shell:View {
                         Text("DuoLinnk").font(.system(size:23,weight:.bold))
                     }.padding(.bottom,28)
                     Text("工作区").font(.caption.bold()).foregroundStyle(.secondary).padding(.leading,14)
-                    ForEach(0..<3,id:\.self) { i in
-                        Button { m.page = i } label:{
+                    ForEach(workspaceOrder,id:\.self) { i in
+                        Button { m.selectWorkspace(i) } label:{
                             HStack(spacing:12) {
                                 Image(systemName:symbols[i]).frame(width:20).foregroundColor(m.page == i ? .white:.blue)
                                 Text(LocalizedStringKey(tabs[i])); Spacer()
+                                if i == 3 && m.copies.count > 0 { Text(String(m.copies.count)).font(.caption.bold()).padding(.horizontal,7).padding(.vertical,2).background(.secondary.opacity(0.18),in:Capsule()) }
                             }.padding(.horizontal,14).frame(height:42).contentShape(Rectangle())
                         }.buttonStyle(.plain).foregroundColor(m.page == i ? .white:.primary)
                         .background(m.page == i ? Color.selectionBlue:Color.clear,in:RoundedRectangle(cornerRadius:12))
                         .accessibilityAddTraits(m.page == i ? .isSelected:[])
                     }
-                    Spacer(); Divider()
+                    Spacer()
+                    if m.copies.active != nil { CopyMini(m:m) }
+                    Divider()
                     if #available(macOS 14,*) {
                         SettingsLink { Label("设置",systemImage:"slider.horizontal.3") }.buttonStyle(.plain).padding(12)
                     } else {
@@ -159,15 +163,24 @@ struct Shell:View {
                     if m.page == 0 {
                         Picker("查询方式",selection:$m.compare) { Text("文件与目录").tag(false); Text("双文件比对").tag(true) }
                             .labelsHidden().pickerStyle(.segmented).frame(width:235)
+                    } else if m.page == 2 {
+                        Picker("任务类型",selection:$m.showCopies) {
+                            Text("硬链接").tag(false)
+                            Text("复制").tag(true)
+                        }.labelsHidden().pickerStyle(.segmented).frame(width:235)
+                    } else if m.page == 3 {
+                        CopyTabs(m:m)
                     } else if m.page == 1 {
                         Button("清空选择") { m.sources = []; m.dest = m.prefs.defaultDestination; m.plan = nil }.disabled(m.running)
                     }
                 }.frame(height:62)
                 ZStack {
+                    if m.page == 3 { CopyPage(m:m) }
                     Query(m:m).visible(m.page == 0)
                     Creation(m:m).visible(m.page == 1)
-                    History(m:m).visible(m.page == 2)
-                }.disabled(m.running)
+                    History(m:m).visible(m.page == 2 && !m.showCopies)
+                    if m.page == 2 && m.showCopies {CopyHistory(m:m)}
+                }.disabled(m.running && m.page != 3)
                 if m.running {
                     HStack { ProgressView().controlSize(.small); Text(m.busy).lineLimit(1).truncationMode(.middle).help(m.busy); Spacer(); Button("取消任务") { m.task?.cancel() } }.padding(.vertical,12)
                 }

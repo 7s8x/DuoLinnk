@@ -97,6 +97,7 @@ struct Query:View {
                 Button {NSWorkspace.shared.activateFileViewerSelecting(items.map{$0.paths[0]})} label:{Label(m.ui("在 Finder 中显示"),systemImage:"folder")}
                 Button {copy(items.map{$0.id})} label:{Label(m.ui("复制所选路径"),systemImage:"doc.on.doc")}
                 Button {copy(items.flatMap{$0.paths.map(\.path)})} label:{Label(m.ui("复制所有关联路径"),systemImage:"link")}
+                Button("加入复制"){m.carryCopies(items.compactMap{$0.warning.isEmpty ? $0.paths.first:nil})}
                 if items.contains(where:{$0.count==1 && $0.warning.isEmpty}) {
                     Button {m.carry(ids)} label:{Label(m.ui("单链接带入创建"),systemImage:"plus.circle")}
                 }
@@ -110,7 +111,7 @@ struct Query:View {
         }
         if let h = selected.first {
             HStack { Text(LocalizedStringKey(h.count>0 ? "已确认路径":"未读取路径")).bold(); Text(h.count == 0 ? m.ui.message(h.warning) : "\(h.located) / \(h.count)").foregroundStyle(.secondary).lineLimit(1); Spacer(); if selected.count>1 {Text("\(selected.count) 项").foregroundStyle(.secondary)} }.padding(.top,12)
-            ScrollView { LazyVStack(spacing:9) { ForEach(h.paths,id:\.path){ u in PathRow(url:u,label:u == h.paths.first ? "查询路径":"关联路径") } } }.frame(height:74)
+            ScrollView { LazyVStack(spacing:9) { ForEach(h.paths,id:\.path){ u in PathRow(url:u,label:u == h.paths.first ? "查询路径":"关联路径").contextMenu { Button("加入复制"){m.carryCopies([u])} } } } }.frame(height:74)
         }
         Divider()
         HStack {
