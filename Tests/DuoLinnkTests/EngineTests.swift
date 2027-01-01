@@ -138,6 +138,7 @@ func XCTAssertThrowsError<T>(_ block:@autoclosure ()throws->T) {
         try await EngineTests().testCopies()
         try await EngineTests().testReliableCopy()
         try EngineTests().testIncremental()
+        try EngineTests().testExclusiveUpload()
         let config = ReleaseCheck.configuration()
         XCTAssertTrue(config.urlCredentialStorage == nil && config.urlCache == nil && config.httpCookieStorage == nil && !config.httpShouldSetCookies)
         let release = #"{"tag_name":"v1.0.0","draft":false,"prerelease":false}"#
@@ -747,6 +748,54 @@ extension EngineTests {
 }
 
 extension EngineTests {
+    func testExclusiveUpload() throws {
+        XCTAssertTrue(Engine.canPublishExclusively(ENOTSUP,network:true))
+        for code in [EEXIST,EACCES,EIO,ENOSPC,EPERM] {
+            XCTAssertTrue(!Engine.canPublishExclusively(code,network:true))
+        }
+        XCTAssertTrue(!Engine.canPublishExclusively(ENOTSUP,network:false))
+        let target = try dir("share"), source = try file("source")
+        let input = open(source.path,O_RDONLY), parent = open(target.path,O_RDONLY|O_DIRECTORY)
+        defer {close(input);close(parent)}
+        var info = stat()
+        XCTAssertEqual(fstat(input,&info),0)
+        let stamp = CopyStamp(info), gate = CopyGate()
+        let expected = try digest(input,stamp.bytes,gate)
+        func send(_ name:String, hash:Data? = nil, validate:() throws -> Void = {}) throws -> CopyStamp {
+            try engine.publishExclusive(input,to:parent,name:name,source:input,stamp:stamp,
+                attributes:true,expected:hash ?? expected,gate:gate,validate:validate)
+        }
+        let done = try send("ok")
+        XCTAssertEqual(try engine.checkedHash(target.appendingPathComponent("ok"),stamp:done,gate:gate),expected)
+        XCTAssertThrowsError(try send("ok"))
+        let race = target.appendingPathComponent("race")
+        let other = Data("another writer".utf8)
+        XCTAssertThrowsError(try send("race") {try other.write(to:race,options:.withoutOverwriting)})
+        XCTAssertEqual(try Data(contentsOf:race),other)
+        let link = target.appendingPathComponent("link")
+        try fm.createSymbolicLink(at:link,withDestinationURL:race)
+        XCTAssertThrowsError(try send("link"))
+        XCTAssertEqual(try Data(contentsOf:race),other)
+        XCTAssertThrowsError(try send("bad",hash:Data()))
+        XCTAssertTrue(!fm.fileExists(atPath:target.appendingPathComponent("bad").path))
+        var calls = 0
+        XCTAssertThrowsError(try send("cancel") {
+            calls += 1
+            if calls == 2 {throw CancellationError()}
+        })
+        XCTAssertEqual(calls,2)
+        XCTAssertTrue(!fm.fileExists(atPath:target.appendingPathComponent("cancel").path))
+        let swapped = target.appendingPathComponent("swapped")
+        XCTAssertThrowsError(try send("swapped") {
+            if self.fm.fileExists(atPath:swapped.path) {
+                try self.fm.moveItem(at:swapped,to:target.appendingPathComponent("moved"))
+                try other.write(to:swapped,options:.withoutOverwriting)
+            }
+        })
+        XCTAssertEqual(try Data(contentsOf:swapped),other)
+        print("PASS exclusive upload, collision, symlink, cancellation, corruption and concurrent replacement")
+    }
+
     func testIncremental() throws {
         let dst = try dir("out"), src = try file("-资料 : a")
         let target = dst.appendingPathComponent(src.lastPathComponent)

@@ -2,6 +2,21 @@ import Foundation
 import Darwin
 
 // Local, mounted paths only. Never reinterpret an SMB mount as a remote endpoint.
+struct RsyncStage {
+    let directory:Int32
+    let folder:String
+    let identity:Key
+    let file:Int32
+
+    func finish(in parent:Int32) {
+        defer {close(directory)}
+        var s = stat()
+        if fstatat(parent,folder,&s,AT_SYMLINK_NOFOLLOW) == 0, Fact(s).key == identity {
+            unlinkat(parent,folder,AT_REMOVEDIR)
+        }
+    }
+}
+
 struct RsyncTool:Codable {
     let path:String
     let stamp:CopyStamp
@@ -35,7 +50,7 @@ struct RsyncTool:Codable {
     }
 
     // Stage into a new private directory, never pass a user's existing file to rsync.
-    func stage(source:URL, parent:URL, directory:Int32, temp:String, gate:CopyGate) throws -> Int32 {
+    func stage(source:URL, parent:URL, directory:Int32, gate:CopyGate) throws -> RsyncStage {
         var s = stat()
         guard lstat(path,&s) == 0, Fact(s).file, CopyStamp(s) == stamp,
               source.isFileURL, source.path.hasPrefix("/"), parent.path.hasPrefix("/") else {throw Failure("rsync 程序已变化")}
@@ -45,11 +60,13 @@ struct RsyncTool:Codable {
         guard stage >= 0 else {throw CopyIOError(folder)}
         var owned = stat()
         guard fstat(stage,&owned) == 0 else {close(stage); throw CopyIOError(folder)}
+        var handedOff = false
         defer {
-            unlinkat(stage,"payload",0)
-            close(stage)
-            if fstatat(directory,folder,&s,AT_SYMLINK_NOFOLLOW) == 0, Fact(s).key == Fact(owned).key {
-                unlinkat(directory,folder,AT_REMOVEDIR)
+            if !handedOff {
+                close(stage)
+                if fstatat(directory,folder,&s,AT_SYMLINK_NOFOLLOW) == 0, Fact(s).key == Fact(owned).key {
+                    unlinkat(directory,folder,AT_REMOVEDIR)
+                }
             }
         }
         let destination = parent.appendingPathComponent(folder).appendingPathComponent("payload")
@@ -74,14 +91,19 @@ struct RsyncTool:Codable {
         }
         let fd = openat(stage,"payload",O_RDONLY|O_NOFOLLOW|O_NONBLOCK)
         guard fd >= 0 else {throw Failure("rsync 复制失败")}
-        guard fstat(fd,&s) == 0, Fact(s).file, s.st_nlink == 1, fchmod(fd,0o600) == 0,
-              renameatx_np(stage,"payload",directory,temp,UInt32(RENAME_EXCL)) == 0 else {
-            close(fd)
+        defer {close(fd)}
+        guard fstat(fd,&s) == 0, Fact(s).file, s.st_nlink == 1, fchmod(fd,0o600) == 0 else {
             throw Failure("rsync 复制失败")
         }
-        close(fd)
-        let output = openat(directory,temp,O_RDWR|O_NOFOLLOW|O_NONBLOCK)
-        guard output >= 0 else {throw CopyIOError(temp)}
-        return output
+        // Keep the private directory pinned until the common publication step.
+        let key = Fact(s).key
+        let output = openat(stage,"payload",O_RDWR|O_NOFOLLOW|O_NONBLOCK)
+        guard output >= 0 else {throw CopyIOError("payload")}
+        guard fstat(output,&s) == 0, Fact(s).key == key else {
+            close(output)
+            throw Failure("目标已变化")
+        }
+        handedOff = true
+        return RsyncStage(directory:stage,folder:folder,identity:Fact(owned).key,file:output)
     }
 }

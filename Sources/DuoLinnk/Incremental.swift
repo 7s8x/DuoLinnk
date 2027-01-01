@@ -118,7 +118,7 @@ extension Engine {
     // Keep the displaced file as a separate backup. Both renames are no-clobber,
     // including rollback when another writer wins the destination name.
     func publishReplacement(_ conflict:CopyConflict, to fd:Int32, path:URL, name:String,
-                            temp:String, gate:CopyGate, validate:() throws -> Void) throws -> String {
+                            temp:String, tempParent:Int32? = nil, gate:CopyGate, validate:() throws -> Void) throws -> String {
         let old = openat(fd,name,O_RDONLY|O_NOFOLLOW|O_NONBLOCK)
         guard old >= 0 else {throw Failure("目标已变化")}
         defer {close(old)}
@@ -135,7 +135,7 @@ extension Engine {
         try validate()
         let backup = "DuoLinnk-" + UUID().uuidString + ".backup"
         guard matches(name), renameatx_np(fd,name,fd,backup,UInt32(RENAME_EXCL)) == 0 else {throw Failure("无法安全备份，已停止替换")}
-        guard matches(backup), renameatx_np(fd,temp,fd,name,UInt32(RENAME_EXCL)) == 0 else {
+        guard matches(backup), renameatx_np(tempParent ?? fd,temp,fd,name,UInt32(RENAME_EXCL)) == 0 else {
             if renameatx_np(fd,backup,fd,name,UInt32(RENAME_EXCL)) != 0 {
                 throw Failure("替换中断，原文件保留于 · "+path.appendingPathComponent(backup).path)
             }

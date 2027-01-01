@@ -30,6 +30,7 @@ struct CopyPlan: Identifiable, Codable {
     var options:CopyOptions?
     var rsync:RsyncTool?
     var network:Bool?
+    var networkDestination:Bool?
     var verify = false
     var resume = false
     var retry = false
@@ -128,6 +129,7 @@ extension Engine {
             if CopyPolicy.network(try StorageCheck.inspect(folder)) {networkDevices.insert(info.key.dev)}
         }
         plan.network = !networkDevices.isEmpty
+        plan.networkDestination = networkDevices.contains(tree.destKey.dev)
         if let executable = options.rsyncPath {
             guard mode == .smart else {throw Failure("rsync 仅支持智能复制模式")}
             plan.rsync = try RsyncTool.probe(executable)
@@ -211,16 +213,20 @@ extension Engine {
             guard fstatat(to,name,&s,AT_SYMLINK_NOFOLLOW) != 0, errno == ENOENT else {throw Failure("目标已变化")}
         }
         let checkpoint = event.partial
-        let temp = checkpoint?.name ?? ".duolinnk-" + UUID().uuidString + ".partial"
+        let temp = method == .rsync ? "payload" : (checkpoint?.name ?? ".duolinnk-" + UUID().uuidString + ".partial")
         if let cp = checkpoint {
             guard plan.resume, method == .stream, cp.parent == parent, cp.length >= 0, cp.length <= stamp.bytes,
                   temp.hasPrefix(".duolinnk-"), temp.hasSuffix(".partial"), !temp.contains("/"),
                   UUID(uuidString:String(temp.dropFirst(10).dropLast(8))) != nil else {throw Failure("续传文件不匹配")}
         }
+        var stage:RsyncStage?
+        defer {stage?.finish(in:to)}
         let output: Int32
         if method == .rsync {
             guard let tool = plan.rsync else {throw Failure("rsync 不可用")}
-            output = try tool.stage(source:e.src,parent:path,directory:to,temp:temp,gate:gate)
+            let payload = try tool.stage(source:e.src,parent:path,directory:to,gate:gate)
+            stage = payload
+            output = payload.file
         } else if method == .clone {
             guard fclonefileat(input,to,temp,0) == 0 else {
                 if plan.mode == .smart && [ENOTSUP,EXDEV,EINVAL,ENOSYS].contains(errno) {
@@ -240,11 +246,12 @@ extension Engine {
         let owned = Fact(s).key
         guard s.st_nlink == 1, !Fact(s).cloud, checkpoint == nil || checkpoint?.key == owned else {throw Failure("续传文件不匹配")}
         let existingLength = s.st_size
+        let tempParent = stage?.directory ?? to
         var committed = false
         defer {
             var tmp = stat()
-            if !committed && event.partial == nil && fstatat(to,temp,&tmp,AT_SYMLINK_NOFOLLOW) == 0 && Fact(tmp).key == owned {
-                unlinkat(to,temp,0)
+            if !committed && event.partial == nil && fstatat(tempParent,temp,&tmp,AT_SYMLINK_NOFOLLOW) == 0 && Fact(tmp).key == owned {
+                unlinkat(tempParent,temp,0)
             }
         }
         if checkpoint != nil {
@@ -308,7 +315,7 @@ extension Engine {
         }
         guard unchanged() else {throw Failure("来源已变化")}
         try checkParent(to,parent,path)
-        guard fstatat(to,temp,&s,AT_SYMLINK_NOFOLLOW) == 0, Fact(s).key == owned, s.st_size == stamp.bytes,
+        guard fstatat(tempParent,temp,&s,AT_SYMLINK_NOFOLLOW) == 0, Fact(s).key == owned, s.st_size == stamp.bytes,
               Fact(s).file, s.st_nlink == 1 else {throw Failure("目标已变化")}
         if method != .clone && plan.attributes {
             guard fstat(input,&s) == 0, fchmod(output,s.st_mode & 0o777) == 0,
@@ -316,14 +323,30 @@ extension Engine {
         }
         // Exclusive publication is essential even if the destination was absent at preflight.
         if let conflict = item.conflict, replace {
-            event.backup = try publishReplacement(conflict,to:to,path:path,name:name,temp:temp,gate:gate) {
+            event.backup = try publishReplacement(conflict,to:to,path:path,name:name,temp:temp,tempParent:tempParent,gate:gate) {
                 try checkParent(to,parent,path)
                 guard unchanged() else {throw Failure("来源已变化")}
-                guard fstatat(to,temp,&s,AT_SYMLINK_NOFOLLOW) == 0, Fact(s).key == owned,
+                guard fstatat(tempParent,temp,&s,AT_SYMLINK_NOFOLLOW) == 0, Fact(s).key == owned,
                       s.st_size == stamp.bytes, s.st_nlink == 1 else {throw Failure("目标已变化")}
             }
-        } else {
-            guard renameatx_np(to,temp,to,name,UInt32(RENAME_EXCL)) == 0 else {throw CopyIOError(name)}
+        } else if renameatx_np(tempParent,temp,to,name,UInt32(RENAME_EXCL)) != 0 {
+            let code = errno
+            guard Self.canPublishExclusively(code,network:(plan.networkDestination ?? plan.network) == true) else {
+                throw CopyIOError(name,code:code)
+            }
+            if let free = capacity(path), free < stamp.bytes {throw Failure("目标空间不足")}
+            progress(stamp.bytes,stamp.bytes - (checkpoint?.length ?? 0),true)
+            let expected = try event.hash ?? digest(input,stamp.bytes,gate)
+            let finished = try publishExclusive(output,to:to,name:name,source:input,stamp:stamp,
+                attributes:plan.attributes,expected:expected,gate:gate) {
+                try checkParent(to,parent,path)
+                guard unchanged() else {throw Failure("来源已变化")}
+            }
+            event.hash = expected
+            event.baseline = CopyBaseline(source:e.src.path,input:stamp,output:finished,hash:expected)
+            event.partial = nil
+            // The pinned stage remains ours and is removed by the identity-checked defer.
+            return nil
         }
         if fstat(output,&s) == 0 {
             event.baseline = CopyBaseline(source:e.src.path,input:stamp,output:CopyStamp(s),hash:event.hash)
@@ -331,6 +354,51 @@ extension Engine {
         committed = true
         event.partial = nil
         return nil
+    }
+
+    static func canPublishExclusively(_ code:Int32,network:Bool) -> Bool {
+        network && [ENOTSUP,EOPNOTSUPP,ENOSYS].contains(code)
+    }
+
+    // Some SMB mounts reject RENAME_EXCL. Never emulate it with stat + plain rename.
+    // Only write through a descriptor returned by exclusive creation. The final
+    // name can be visible during this step, so verify both its identity and bytes.
+    func publishExclusive(_ staged:Int32, to parent:Int32, name:String, source:Int32,
+                          stamp:CopyStamp, attributes:Bool, expected:Data, gate:CopyGate,
+                          validate:() throws -> Void) throws -> CopyStamp {
+        try gate.checkpoint()
+        try validate()
+        guard lseek(staged,0,SEEK_SET) == 0 else {throw CopyIOError(name)}
+        let fd = openat(parent,name,O_RDWR|O_CREAT|O_EXCL|O_NOFOLLOW,0o600)
+        guard fd >= 0 else {
+            if errno == EEXIST {throw Failure("目标已变化")}
+            throw CopyIOError(name)
+        }
+        defer {close(fd)}
+        var s = stat()
+        guard fstat(fd,&s) == 0, Fact(s).file, s.st_nlink == 1, s.st_size == 0 else {throw Failure("目标已变化")}
+        let key = Fact(s).key
+        func stillOwned() -> Bool {
+            var current = stat()
+            return fstatat(parent,name,&current,AT_SYMLINK_NOFOLLOW) == 0 &&
+                Fact(current).key == key && Fact(current).file && current.st_nlink == 1
+        }
+        var complete = false
+        defer {if !complete && stillOwned() {unlinkat(parent,name,0)}}
+        try streamCopy(staged,fd,stamp.bytes,gate,offset:0) {_,_ in }
+        guard fcopyfile(source,fd,nil,copyfile_flags_t(COPYFILE_XATTR)) == 0 else {throw CopyIOError(name)}
+        guard fsync(fd) == 0 else {throw CopyIOError(name)}
+        guard try digest(fd,stamp.bytes,gate) == expected else {throw Failure("SHA-256 校验失败")}
+        // On SMB, flushing after futimens can reset mtime to the server's write time.
+        if attributes {
+            guard fstat(source,&s) == 0, fchmod(fd,s.st_mode & 0o777) == 0,
+                  futimens(fd,[s.st_atimespec,s.st_mtimespec]) == 0 else {throw CopyIOError(name)}
+        }
+        try gate.checkpoint()
+        try validate()
+        guard fstat(fd,&s) == 0, s.st_size == stamp.bytes, stillOwned() else {throw Failure("目标已变化")}
+        complete = true
+        return CopyStamp(s)
     }
 
     private func streamCopy(_ input:Int32,_ output:Int32,_ size:Int64,_ gate:CopyGate,offset start:Int64,_ progress:(Int64,UnsafeRawBufferPointer)throws->Void) throws {
