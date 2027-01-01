@@ -149,6 +149,8 @@ func XCTAssertThrowsError<T>(_ block:@autoclosure ()throws->T) {
         }
         try await EngineTests().testStageCancellation()
         try EngineTests().testLinkConversion()
+        try EngineTests().testLinkRecovery()
+        try EngineTests().testResolvedConversion()
         try await EngineTests().testPausedLinkCancellation()
         try EngineTests().testRecoveryFaults()
         try await EngineTests().testCopies()
@@ -1090,5 +1092,109 @@ extension EngineTests {
         XCTAssertEqual(try await resume.value.status,"成功")
         XCTAssertEqual(fact(p.entries[0].dst)?.key,fact(source)?.key)
         print("PASS paused link cancellation, resume and file identity")
+    }
+}
+
+extension EngineTests {
+    func testLinkRecovery() throws {
+        let dst = try dir("out")
+        let src = try file("episode")
+        let target = dst.appendingPathComponent("episode")
+        try fm.copyItem(at:src,to:target)
+        var job = try engine.plan([Source(url:src)],dst)
+        job.status = "中断"
+        let store = Store(file:root.appendingPathComponent("link.sqlite"))
+        try store.save(job)
+        let match = try engine.compareLink(job.entries[0],root:job.destKey)
+        let backup = dst.appendingPathComponent("DuoLinnk-"+UUID().uuidString+".backup")
+        job.entries[0].linkBackup = backup.path
+        job.entries[0].conversion = ConversionIntent(parent:job.destKey,original:match.conflict.target,
+            digest:match.conflict.targetHash!,stage:".duolinnk-link-"+UUID().uuidString)
+        job.checkpoint = 0..<1
+        try store.save(job)
+        let interrupted = try store.load()[0]
+        let row = interrupted.entries[0]
+        XCTAssertTrue(engine.conversionState(row,job:interrupted) == .untouched)
+        try fm.moveItem(at:target,to:backup)
+        XCTAssertTrue(engine.conversionState(row,job:interrupted) == .missing)
+        XCTAssertThrowsError(try engine.continuationPlan(interrupted))
+        let exported = try Archive(jobs:[interrupted]).encode()
+        XCTAssertTrue(!String(decoding:exported,as:UTF8.self).contains("duolinnk-link-"))
+        let imported = try Archive.read(exported,excluding:[])[0]
+        XCTAssertThrowsError(try engine.restoreOriginal(imported.entries[0],job:imported))
+        let occupied = try file("out/episode")
+        XCTAssertThrowsError(try engine.restoreOriginal(row,job:interrupted))
+        try fm.moveItem(at:occupied,to:root.appendingPathComponent("foreign"))
+        try engine.restoreOriginal(row,job:interrupted)
+        XCTAssertThrowsError(try engine.restoreOriginal(row,job:interrupted))
+        let resumed = try engine.continuationPlan(interrupted)
+        XCTAssertTrue(resumed.id != job.id && resumed.entries[0].result == "同名冲突")
+        XCTAssertEqual(fact(target)?.key,match.conflict.target.key)
+        try fm.moveItem(at:src,to:root.appendingPathComponent("previous"))
+        _ = try file("episode")
+        XCTAssertThrowsError(try engine.continuationPlan(interrupted))
+        var conn:OpaquePointer?
+        XCTAssertEqual(sqlite3_open(store.file.path,&conn),SQLITE_OK)
+        defer { sqlite3_close(conn) }
+        XCTAssertEqual(sqlite3_exec(conn,"UPDATE link_delta SET data=x'ff'",nil,nil,nil),SQLITE_OK)
+        var damaged = 0
+        XCTAssertTrue(try store.load{ damaged += 1 }.isEmpty)
+        XCTAssertEqual(damaged,1)
+        try store.save(interrupted)
+        XCTAssertEqual(try store.load().count,1)
+        print("PASS delta replay, damaged checkpoint isolation, restore, import restrictions and source replacement")
+    }
+}
+
+extension EngineTests {
+    func testResolvedConversion() throws {
+        let dst = try dir("output")
+        let src = try file("film"), other = try file("episode")
+        let target = dst.appendingPathComponent("film")
+        try fm.copyItem(at:src,to:target)
+        var old = try engine.plan([Source(url:src),Source(url:other)],dst)
+        old.status = "中断"
+        let match = try engine.compareLink(old.entries[0],root:old.destKey)
+        let backup = dst.appendingPathComponent("DuoLinnk-"+UUID().uuidString+".backup")
+        let stage = dst.appendingPathComponent(".duolinnk-link-"+UUID().uuidString)
+        try fm.linkItem(at:src,to:stage)
+        try fm.moveItem(at:target,to:backup)
+        old.entries[0].linkBackup = backup.path
+        old.entries[0].conversion = ConversionIntent(parent:old.destKey,original:match.conflict.target,
+            digest:match.conflict.targetHash!,stage:stage.lastPathComponent)
+        let row = old.entries[0]
+        let parked = root.appendingPathComponent("parked")
+        let move:(URL)throws->Void = {url in try self.fm.moveItem(at:url,to:parked)}
+        XCTAssertThrowsError(try engine.recycleTemporary(row,job:old,expected:stage,history:[],move:move))
+        try engine.restoreOriginal(row,job:old)
+        let store = Store(file:root.appendingPathComponent("history.sqlite"))
+        try store.save(old.recordingRestore(row))
+        let restored = try store.load()[0]
+        XCTAssertTrue(restored.pendingConversions.isEmpty && restored.conversionRecords.count == 1)
+        XCTAssertTrue(engine.conversionState(restored.entries[0],job:restored) == .restored)
+        XCTAssertThrowsError(try engine.restoreOriginal(restored.entries[0],job:restored))
+        let fresh = try engine.plan([Source(url:src)],dst)
+        let approval = try engine.compareLink(fresh.entries[0],root:fresh.destKey)
+        let later = try engine.execute(fresh,control:LinkControl(approved:[target.path:approval]))
+        XCTAssertEqual(later.status,"成功")
+        let plan = try engine.continuationPlan(restored)
+        XCTAssertEqual(plan.entries.map(\.result),["已关联","待创建"])
+        let legacy = try engine.verify(old)
+        XCTAssertThrowsError(try engine.continuationPlan(legacy))
+        XCTAssertEqual(try engine.continuationPlan(legacy,history:[later]).entries.map(\.result),["已关联","待创建"])
+        let newer = URL(fileURLWithPath:later.entries[0].linkBackup!)
+        try fm.moveItem(at:newer,to:root.appendingPathComponent("original"))
+        try fm.copyItem(at:src,to:newer)
+        XCTAssertThrowsError(try engine.continuationPlan(legacy,history:[later]))
+        XCTAssertThrowsError(try engine.recycleTemporary(row,job:old,expected:target,history:[],move:move))
+        try engine.recycleTemporary(restored.entries[0],job:restored,expected:stage,history:[],move:move)
+        XCTAssertEqual(fact(parked)?.key,fact(src)?.key)
+        try fm.copyItem(at:other,to:stage)
+        XCTAssertTrue(engine.temporaryLink(row,job:old) == nil)
+        XCTAssertThrowsError(try engine.recycleTemporary(restored.entries[0],job:restored,expected:stage,history:[],move:move))
+        let result = try engine.execute(plan)
+        XCTAssertEqual(result.status,"成功")
+        XCTAssertEqual(fact(dst.appendingPathComponent("episode"))?.key,fact(other)?.key)
+        print("PASS restored journal reload, Build 20 proof, swapped backup, staged link identity and mixed resume")
     }
 }

@@ -84,13 +84,22 @@ enum ReleaseCheck {
 struct Archive:Codable {
     var format = "DuoLink.macOS.1"
     var jobs:[Job]
-    func encode() throws -> Data { try JSONEncoder().encode(self) }
+    func encode() throws -> Data {
+        var export = self
+        for i in jobs.indices where jobs[i].entries.contains(where:{$0.conversion != nil}) {
+            for j in jobs[i].entries.indices where jobs[i].entries[j].conversion != nil {
+                export.jobs[i].entries[j].conversion = nil
+            }
+        }
+        return try JSONEncoder().encode(export)
+    }
     static func read(_ data:Data, excluding existing:Set<UUID>) throws -> [Job] {
         let archive = try JSONDecoder().decode(Self.self,from:data)
         guard archive.format == "DuoLink.macOS.1" else {throw Failure("不支持的备份格式")}
         var seen = existing
         var accepted = [Job]()
         for var job in archive.jobs where seen.insert(job.id).inserted {
+            job.checkpoint = nil
             guard valid(job.dest), !job.sources.isEmpty else {throw Failure("目标路径无效")}
             var roots = [String:[String]]()
             var prefixes = Set<String>()
@@ -123,6 +132,8 @@ struct Archive:Codable {
                         throw Failure("明细路径无效")
                     }
                 }
+                // Imported history never authorizes filesystem recovery.
+                job.entries[i].conversion = nil
                 job.entries[i].check = ""
             }
             job.verified = nil

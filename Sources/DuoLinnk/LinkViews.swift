@@ -105,7 +105,7 @@ struct LinkMini:View {
     var body:some View {
         Button {m.page = 1; m.links.showing = true} label:{
             VStack(spacing:9) {
-                HStack {Text(m.ui(m.links.paused ? "已暂停":"正在创建")); Spacer(); Text(m.links.fraction,format:.percent.precision(.fractionLength(0))).foregroundColor(.blue)}.bold()
+                HStack {Text(m.ui(m.links.paused ? "已暂停":"清单进度")); Spacer(); Text(m.links.fraction,format:.percent.precision(.fractionLength(0))).foregroundColor(.blue)}.bold()
                 ProgressView(value:m.links.fraction).tint(.blue)
                 if m.links.speed > 0 && !m.links.paused {
                     HStack {Text(m.ui.format("%lld 个/秒",m.links.speed)); Spacer(); Text(m.ui.format("剩余 %lld 秒",m.links.remaining))}.font(.caption)
@@ -152,7 +152,7 @@ struct LinkTransfers:View {
                                         Button("查看详情"){m.openLinkHistory(result.id)}.buttonStyle(.link)
                                     }
                                 }
-                                Text(m.ui.format("创建 %lld · 目录 %lld · 跳过 %lld · 失败 %lld",result.counts.made,result.counts.directories,result.counts.skipped,result.counts.failed))
+                                Text(m.ui.format("创建 %@ · 目录 %@ · 跳过 %@ · 失败 %@",result.counts.made.formatted(),result.counts.directories.formatted(),result.counts.skipped.formatted(),result.counts.failed.formatted()))
                                 if !result.message.isEmpty {Text(result.message).foregroundColor(.attention).textSelection(.enabled)}
                                 if !result.backups.isEmpty {
                                     DisclosureGroup("原文件备份"){Text(result.backups.joined(separator:"\n")).textSelection(.enabled)}
@@ -183,11 +183,13 @@ struct LinkTransfers:View {
             HStack {
                 Label(sample.current,systemImage:"doc").lineLimit(1).truncationMode(.middle)
                 Spacer()
+                Text("清单进度").font(.callout).foregroundStyle(.secondary)
                 Text(state.fraction,format:.percent.precision(.fractionLength(0))).font(.title.bold()).foregroundColor(.blue)
             }
-            ProgressView(value:state.fraction).tint(.blue)
+            ProgressView(value:state.fraction).tint(.blue).accessibilityLabel("清单进度")
             HStack {
-                Text(m.ui.format("已创建 %lld / %lld 个硬链接",sample.made,task.total))
+                Text(m.ui.format("已创建 %@ / %@ 个硬链接",sample.made.formatted(),task.total.formatted()))
+                    .help("进度按全部清单项计算，包括目录和跳过项。")
                 Spacer()
                 if state.speed > 0 && !state.paused {Text(m.ui.format("剩余 %lld 秒",state.remaining))}
             }.foregroundStyle(.secondary)

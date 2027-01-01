@@ -9,19 +9,52 @@ struct Store {
         defer { sqlite3_finalize(stmt); sqlite3_close(db) }
         guard sqlite3_open(file.path,&db)==SQLITE_OK else { throw Failure("历史数据库打开失败") }
         sqlite3_busy_timeout(db,3000)
-        guard sqlite3_exec(db,"CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY, data BLOB NOT NULL)",nil,nil,nil)==SQLITE_OK,
+        guard sqlite3_exec(db,"""
+            CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY, data BLOB NOT NULL);
+            CREATE TABLE IF NOT EXISTS link_delta(seq INTEGER PRIMARY KEY,id TEXT NOT NULL,start INTEGER NOT NULL,data BLOB NOT NULL);
+            CREATE INDEX IF NOT EXISTS link_delta_job ON link_delta(id,seq);
+            CREATE TRIGGER IF NOT EXISTS clear_link_delta AFTER INSERT ON jobs BEGIN DELETE FROM link_delta WHERE id=NEW.id; END;
+            CREATE TRIGGER IF NOT EXISTS forget_link_delta AFTER DELETE ON jobs BEGIN DELETE FROM link_delta WHERE id=OLD.id; END;
+            """,nil,nil,nil)==SQLITE_OK,
               sqlite3_prepare_v2(db,sql,-1,&stmt,nil)==SQLITE_OK else { throw Failure(String(cString:sqlite3_errmsg(db))) }
         if let data {
             _ = data.withUnsafeBytes { sqlite3_bind_blob(stmt,1,$0.baseAddress,Int32(data.count),unsafeBitCast(-1,to:sqlite3_destructor_type.self)) }
         }
         var jobs = [Job]()
+        var current:String?
+        var invalid = false
         while true {
             switch sqlite3_step(stmt) {
             case SQLITE_DONE: return jobs
             case SQLITE_ROW:
+                guard let rawID = sqlite3_column_text(stmt,1) else { damaged(); continue }
+                let id = String(cString:rawID)
+                if id == current {
+                    if invalid { continue }
+                    let start = Int(sqlite3_column_int64(stmt,2))
+                    let index = jobs.count-1
+                    guard start >= 0, start < jobs[index].entries.count,
+                          let blob = sqlite3_column_blob(stmt,3),
+                          let rows = try? JSONDecoder().decode([Entry].self, from:Data(bytes:blob,count:Int(sqlite3_column_bytes(stmt,3)))),
+                          !rows.isEmpty, rows.count <= jobs[index].entries.count-start,
+                          rows.enumerated().allSatisfy({ offset, row in
+                              let original = jobs[index].entries[start+offset]
+                              return original.dst == row.dst && original.src == row.src && original.key == row.key
+                          }) else {
+                        jobs.removeLast()
+                        invalid = true
+                        damaged()
+                        continue
+                    }
+                    jobs[index].entries.replaceSubrange(start..<(start+rows.count),with:rows)
+                    continue
+                }
+                current = id
+                invalid = false
                 guard let bytes = sqlite3_column_blob(stmt,0),
                       let job = try? JSONDecoder().decode(Job.self,from:Data(bytes:bytes,count:Int(sqlite3_column_bytes(stmt,0)))),
-                      let id = sqlite3_column_text(stmt,1), String(cString:id) == job.id.uuidString else {
+                      job.checkpoint == nil, id == job.id.uuidString else {
+                    invalid = true
                     damaged()
                     continue
                 }
@@ -31,9 +64,19 @@ struct Store {
         }
     }
     func load(damaged:()->Void = {}) throws -> [Job] {
-        try run("SELECT data,id FROM jobs",damaged:damaged).sorted{$0.date > $1.date}
+        try run("""
+            SELECT data,id,-1,NULL,0 FROM jobs
+            UNION ALL SELECT NULL,id,start,data,seq FROM link_delta WHERE id IN (SELECT id FROM jobs)
+            ORDER BY 2, 5
+            """,damaged:damaged).sorted{$0.date > $1.date}
     }
     func save(_ j:Job) throws {
+        if let span = j.checkpoint {
+            guard !span.isEmpty, span.lowerBound >= 0, span.upperBound <= j.entries.count else {throw Failure("明细路径无效")}
+            let data = try JSONEncoder().encode(Array(j.entries[span]))
+            _ = try run("INSERT INTO link_delta(id,start,data) VALUES ((SELECT id FROM jobs WHERE id='\(j.id.uuidString)'),\(span.lowerBound),?)",data:data)
+            return
+        }
         _ = try run("INSERT OR REPLACE INTO jobs VALUES ('\(j.id.uuidString)',?)",data:JSONEncoder().encode(j))
     }
     func forget(_ id:UUID) throws { _ = try run("DELETE FROM jobs WHERE id='\(id.uuidString)'") }

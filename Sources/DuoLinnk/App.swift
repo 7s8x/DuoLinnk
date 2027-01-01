@@ -210,6 +210,7 @@ extension View {
 }
 struct Stats:View {
     let values:[Int],names:[String],icons:[String]
+    var measured = true
     @Environment(\.colorScheme) private var scheme
     var colors:[Color] {
         scheme == .dark ? [.cyan,.mint,Color(red:0.82,green:0.62,blue:1),.attention,.pink] :
@@ -221,7 +222,7 @@ struct Stats:View {
                 if i>0 { Divider().frame(height:36) }
                 HStack(spacing:12) {
                     Image(systemName:icons[i]).font(.title3).foregroundColor(colors[i]).accessibilityHidden(true).frame(width:36,height:36).background(colors[i].opacity(0.12),in:Circle())
-                    VStack(alignment:.leading) { Text(String(values[i])).font(.title.bold()); Text(LocalizedStringKey(names[i])).font(.caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.82) }
+                    VStack(alignment:.leading) { Text(measured ? values[i].formatted() : "—").font(.title.bold()).lineLimit(1).minimumScaleFactor(0.7); Text(LocalizedStringKey(names[i])).font(.caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.82) }
                 }.frame(maxWidth:.infinity).accessibilityElement(children:.combine)
             }
         }.padding(.vertical,16)

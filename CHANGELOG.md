@@ -1,11 +1,13 @@
 # DuoLinnk for macOS 更新记录
 
-## 1.1.1　硬链接工作区（开发中）
+## 1.1.1　硬链接工作区 · Hard Links（Build 21）
 
-- 硬链接移到首位，增加最终位置、兼容性提示、逻辑大小估算、状态筛选和路径搜索。
-- 同名冲突按需进行 SHA-256 比对，支持逐项选择、再次确认和保留备份的转换。
-- 新增串行队列、暂停继续、取消、进度和创建速率，隔离损坏的历史记录。
-- Hard links now open first by default. Review conflicts, opt into verified backup conversions and manage a session queue.
+- 硬链接移到首位。预检显示目标路径、存储兼容性和预计避免的复制量，支持按状态及路径筛选。
+- 同名文件默认跳过。SHA-256 一致并经再次确认后，可备份目标原件并转换为硬链接。未完成的转换可从历史检查和恢复。
+- 支持串行排队、暂停、取消和重新预检后续建。清单进度包含目录与跳过项，新建数单独显示。
+- 历史每 1,024 项增量保存。未核验的统计显示横线。已恢复原件单独记录，临时链接可定位并确认移到废纸篓。
+
+Hard Links now opens first by default. Preview paths, filter conflicts and queue jobs. Matching files can be converted after SHA-256 comparison and confirmation, with the original retained as a backup. History saves incremental checkpoints and offers recovery for interrupted jobs. List progress and newly created links are shown separately.
 
 ## 1.1.0　智能复制 · Smart Copy
 

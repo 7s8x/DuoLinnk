@@ -93,7 +93,7 @@ extension Model {
                 latest = try Engine(ui:language).execute(request.plan,control:control) { snapshot in
                     if request.record {
                         do {try Store().save(snapshot)}
-                        catch {latest = snapshot; throw error}
+                        catch {latest = snapshot; latest.checkpoint = nil; throw error}
                     }
                 }
             } catch {
@@ -144,5 +144,43 @@ extension Model {
         showCopies = false
         selected = id ?? jobs.first?.id
         page = 2
+    }
+}
+
+extension Model {
+    func continueLinks(_ old:Job) {
+        guard !running, links.count == 0, old.resumable else {return}
+        let draft = sources, folder = dest, history = jobs
+        perform("正在预检…",{ engine in
+            (try engine.continuationPlan(old,history:history),try StorageCheck.inspect(old.dest))
+        }) { result,cancel in
+            guard !cancel, self.sources == draft, self.dest == folder else {return}
+            if result.0.entries.allSatisfy({$0.result == "合并" || $0.result == "已关联"}) {
+                self.error = self.ui("所有项目已就位，无需继续创建")
+                return
+            }
+            self.sources = old.sources
+            self.dest = old.dest
+            self.linkHidden = old.skipHidden == true
+            self.linkStrict = nil
+            self.linkStorage = result.1
+            self.plan = result.0
+            self.links.showing = false
+            self.page = 1
+        }
+    }
+
+    func restoreLinkOriginal(_ row:Entry, job:Job) {
+        guard !running, links.count == 0 else {return}
+        let save = saveHistory
+        perform("正在恢复原件…",{ engine in
+            try engine.restoreOriginal(row,job:job)
+            let updated = job.recordingRestore(row)
+            do {try save(updated);return (updated,true)}
+            catch {return (updated,false)}
+        }) { result,_ in
+            if let i = self.jobs.firstIndex(where:{$0.id == job.id}) { self.jobs[i] = result.0 }
+            self.error = self.ui(result.1 ? "已恢复原件，请重新核验" : "原件已恢复，但历史保存失败，请重新核验")
+        }
     }
 }

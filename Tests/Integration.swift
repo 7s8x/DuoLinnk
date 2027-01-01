@@ -61,6 +61,22 @@ import SwiftUI
         links.openLinkHistory()
         precondition(!links.showCopies && links.page == 2 && links.selected == links.jobs.first?.id)
         let existing = try Engine().plan([Source(url:firstLink)],out)
+        links.prefs.record = false
+        let unfinished = url.appendingPathComponent("pending-link")
+        try Data("pending".utf8).write(to:unfinished,options:.withoutOverwriting)
+        var stopped = try Engine().plan([Source(url:firstLink),Source(url:unfinished)],out,skipHidden:true)
+        stopped.status = "中断"
+        links.continueLinks(stopped)
+        await links.task?.value
+        precondition(links.page == 1 && links.plan?.id != stopped.id && links.plan?.entries.first?.result == "已关联")
+        precondition(links.conversions.isEmpty && links.links.count == 0)
+        let pendingLink = out.appendingPathComponent(unfinished.lastPathComponent)
+        precondition(links.linkHidden == true && fact(pendingLink) == nil)
+        links.enqueueLinks()
+        await links.linkTask?.value
+        precondition(fact(pendingLink)?.key == fact(unfinished)?.key && links.persisted.isEmpty)
+        precondition(links.links.results.first?.counts.made == 1 && links.links.results.first?.counts.skipped == 1)
+        print("PASS interruption opens a fresh draft, then skips existing and creates only pending links")
         let filter = LinkFilter(index:2,term:"第一",collapsed:[],approved:[])
         precondition(filter.match(existing).0 == [0])
         let clash = url.appendingPathComponent("clash")

@@ -71,6 +71,7 @@ struct Entry: Codable {
     var targetDirectoryKey: Key?
     var logicalBytes:Int64?
     var linkBackup:String?
+    var conversion:ConversionIntent?
     var conflict: Bool { ["同名冲突","类型冲突","上级目录冲突","占位项目冲突"].contains(result) }
     var linked: Bool { result == "已创建" || result == "已关联" || result == "增量补建" }
 }
@@ -88,6 +89,8 @@ struct Job: Codable, Identifiable {
     var changes: [Entry]?
     var lastRepair: Date?
     var repairCount: Int?
+    // Only populated during incremental saves.
+    var checkpoint:Range<Int>?
     var name: String { sources.map{$0.url.lastPathComponent}.joined(separator:"、") }
     var files: [Entry] { entries.filter{!$0.dir} }
     var problems: Int { inspection.filter{!$0.check.isEmpty && $0.check != "仍关联" && $0.check != "新增已关联"}.count }
@@ -288,6 +291,7 @@ final class Engine {
         }
         job.status = "中断"
         try save(job)
+        var cursor = 0
         var errors = 0
         var sample = LinkProgress(), next = 0.0
         // Only descend into folders validated or created by this execution.
@@ -305,11 +309,14 @@ final class Engine {
                     guard let key = parents[e.dst.deletingLastPathComponent().path] else { throw Failure("目标目录已变化") }
                     var item = e
                     if let conversion {
-                        item.linkBackup = try convertLink(e,parent:key,comparison:conversion,gate:control.gate) { path in
-                            var intent = job
-                            intent.entries[i].linkBackup = path
-                            try save(intent)
+                        item.linkBackup = try convertLink(e,parent:key,comparison:conversion,gate:control.gate) { path, journal in
                             job.entries[i].linkBackup = path
+                            job.entries[i].conversion = journal
+                            job.checkpoint = cursor..<(i+1)
+                            defer { job.checkpoint = nil }
+                            try save(job)
+                            // Include this row again to persist the publication outcome.
+                            cursor = i
                         }
                         item.result = "已创建"
                     } else {item.result = try apply(&item,parent:key)}
@@ -322,6 +329,7 @@ final class Engine {
                     if let path = job.entries[i].linkBackup, let conversion,
                        fact(URL(fileURLWithPath:path))?.key != conversion.conflict.target.key {
                         job.entries[i].linkBackup = nil
+                        job.entries[i].conversion = nil
                     }
                     if error is CancellationError {break}
                     job.entries[i].result = error.localizedDescription
@@ -330,7 +338,12 @@ final class Engine {
                 }
             } else { errors += 1; sample.skipped += 1 }
             sample.done = i + 1
-            if i % 1024 == 1023 { try save(job) }
+            if i % 1024 == 1023 {
+                job.checkpoint = cursor..<(i+1)
+                try save(job)
+                job.checkpoint = nil
+                cursor = i+1
+            }
         }
         control.update(sample)
         job.status = Task.isCancelled ? "已取消" : errors > 0 ? "部分完成" : "成功"
