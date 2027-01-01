@@ -28,7 +28,7 @@ let symbols = ["magnifyingglass","link","clock.arrow.circlepath","doc.on.doc"]
                 .environment(\.locale,model.prefs.locale)
                 .preferredColorScheme(theme == 0 ? nil : theme == 1 ? .light : .dark)
                 .onAppear { bridge.reveal = { openWindow(id:"main") } }
-                .interactiveDismissDisabled(model.running || model.copyTask != nil)
+                .interactiveDismissDisabled(model.running || model.copyTask != nil || model.linkTask != nil)
         }
         .windowToolbarStyle(.unified(showsTitle: false))
         .defaultSize(width:1120,height:742)
@@ -43,7 +43,7 @@ let symbols = ["magnifyingglass","link","clock.arrow.circlepath","doc.on.doc"]
                 Button(model.ui("搜索当前列表")){model.focusSearch.send(model.page)}.keyboardShortcut("f")
                     .disabled(model.running || (model.page != 2 && (model.page != 0 || model.compare || model.inputs.isEmpty)))
                 Button(model.ui("刷新查询")){model.scan()}.keyboardShortcut("r").disabled(model.page != 0 || model.compare || model.inputs.isEmpty || model.running)
-                Button(model.ui("取消任务")){if model.page == 3 && model.copyTask != nil {model.cancelCopy()} else {model.task?.cancel()}}.keyboardShortcut(".").disabled(!model.running && !(model.page == 3 && model.copyTask != nil))
+                Button(model.ui("取消任务")){if model.page == 1 && model.linkTask != nil && !model.running {model.cancelLinks()} else if model.page == 3 && model.copyTask != nil {model.cancelCopy()} else {model.task?.cancel()}}.keyboardShortcut(".").disabled(!model.running && !(model.page == 3 && model.copyTask != nil) && !(model.page == 1 && model.linkTask != nil))
                 Divider()
                 ForEach(workspaceOrder.indices,id:\.self) { position in
                     let page = workspaceOrder[position]
@@ -139,14 +139,16 @@ struct Shell:View {
                         Button { m.selectWorkspace(i) } label:{
                             HStack(spacing:12) {
                                 Image(systemName:symbols[i]).frame(width:20).foregroundColor(m.page == i ? .white:.blue)
-                                Text(LocalizedStringKey(tabs[i])); Spacer()
-                                if i == 3 && m.copies.count > 0 { Text(String(m.copies.count)).font(.caption.bold()).padding(.horizontal,7).padding(.vertical,2).background(.secondary.opacity(0.18),in:Capsule()) }
+                                Text(LocalizedStringKey(tabs[i])).lineLimit(1).minimumScaleFactor(0.8); Spacer(minLength:0)
+                                let count = i == 1 ? m.links.count : i == 3 ? m.copies.count : 0
+                                if count > 0 { Text(String(count)).font(.caption.bold()).padding(.horizontal,7).padding(.vertical,2).background(.secondary.opacity(0.18),in:Capsule()) }
                             }.padding(.horizontal,14).frame(height:42).contentShape(Rectangle())
                         }.buttonStyle(.plain).foregroundColor(m.page == i ? .white:.primary)
                         .background(m.page == i ? Color.selectionBlue:Color.clear,in:RoundedRectangle(cornerRadius:12))
                         .accessibilityAddTraits(m.page == i ? .isSelected:[])
                     }
                     Spacer()
+                    if m.links.active != nil { LinkMini(m:m) }
                     if m.copies.active != nil { CopyMini(m:m) }
                     Divider()
                     if #available(macOS 14,*) {
@@ -174,16 +176,16 @@ struct Shell:View {
                     } else if m.page == 3 {
                         CopyTabs(m:m)
                     } else if m.page == 1 {
-                        Button("清空选择") { m.sources = []; m.dest = m.prefs.defaultDestination; m.plan = nil }.disabled(m.running)
+                        LinkTabs(m:m)
                     }
                 }.frame(height:62)
                 ZStack {
                     if m.page == 3 { CopyPage(m:m) }
                     Query(m:m).visible(m.page == 0)
-                    Creation(m:m).visible(m.page == 1)
-                    History(m:m).visible(m.page == 2 && !m.showCopies)
+                    if m.page == 1 { Creation(m:m) }
+                    History(m:m).id(m.linkHistoryView).visible(m.page == 2 && !m.showCopies)
                     if m.page == 2 && m.showCopies {CopyHistory(m:m)}
-                }.disabled(m.running && m.page != 3)
+                }.disabled(m.running && m.page != 3 && !(m.page == 1 && m.links.showing))
                 if m.running {
                     HStack { ProgressView().controlSize(.small); Text(m.busy).lineLimit(1).truncationMode(.middle).help(m.busy); Spacer(); Button("取消任务") { m.task?.cancel() } }.padding(.vertical,12)
                 }

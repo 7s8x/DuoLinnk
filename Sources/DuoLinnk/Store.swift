@@ -3,7 +3,7 @@ import SQLite3
 
 struct Store {
     var file = URL.applicationSupportDirectory.appending(path:"DuoLink/tasks.sqlite")
-    private func run(_ sql:String, data:Data? = nil) throws -> [Job] {
+    private func run(_ sql:String, data:Data? = nil, damaged:()->Void = {}) throws -> [Job] {
         try FileManager.default.createDirectory(at:file.deletingLastPathComponent(),withIntermediateDirectories:true)
         var db:OpaquePointer?, stmt:OpaquePointer?
         defer { sqlite3_finalize(stmt); sqlite3_close(db) }
@@ -19,13 +19,20 @@ struct Store {
             switch sqlite3_step(stmt) {
             case SQLITE_DONE: return jobs
             case SQLITE_ROW:
-                guard let bytes = sqlite3_column_blob(stmt,0) else { throw Failure("历史记录无效") }
-                jobs.append(try JSONDecoder().decode(Job.self,from:Data(bytes:bytes,count:Int(sqlite3_column_bytes(stmt,0)))))
+                guard let bytes = sqlite3_column_blob(stmt,0),
+                      let job = try? JSONDecoder().decode(Job.self,from:Data(bytes:bytes,count:Int(sqlite3_column_bytes(stmt,0)))),
+                      let id = sqlite3_column_text(stmt,1), String(cString:id) == job.id.uuidString else {
+                    damaged()
+                    continue
+                }
+                jobs.append(job)
             default: throw Failure(String(cString:sqlite3_errmsg(db)))
             }
         }
     }
-    func load() throws -> [Job] { try run("SELECT data FROM jobs").sorted{$0.date > $1.date} }
+    func load(damaged:()->Void = {}) throws -> [Job] {
+        try run("SELECT data,id FROM jobs",damaged:damaged).sorted{$0.date > $1.date}
+    }
     func save(_ j:Job) throws {
         _ = try run("INSERT OR REPLACE INTO jobs VALUES ('\(j.id.uuidString)',?)",data:JSONEncoder().encode(j))
     }

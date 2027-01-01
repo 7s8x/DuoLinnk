@@ -34,6 +34,59 @@ import SwiftUI
         try FileManager.default.createDirectory(at:dst,withIntermediateDirectories:false)
         try Data("one".utf8).write(to:a,options:.withoutOverwriting)
         try Data("two".utf8).write(to:b,options:.withoutOverwriting)
+        let links = Model(load:false)
+        let out = url.appendingPathComponent("link-output")
+        try FileManager.default.createDirectory(at:out,withIntermediateDirectories:false)
+        links.pauseLinks(true,all:true)
+        let firstLink = url.appendingPathComponent("队列第一集.txt")
+        let secondLink = url.appendingPathComponent("队列第二集.txt")
+        for source in [firstLink,secondLink] {
+            try Data("link".utf8).write(to:source,options:.withoutOverwriting)
+            links.sources = [Source(url:source)]
+            links.dest = out
+            links.preview()
+            await links.task?.value
+            links.enqueueLinks()
+        }
+        precondition(links.links.active == nil && links.links.queue.count == 2)
+        links.prefs.record = false
+        links.prefs.record = true
+        precondition(links.links.queue.allSatisfy{!$0.record})
+        links.pauseLinks(false,all:true)
+        while let worker = links.linkTask {await worker.value}
+        precondition(links.links.results.count == 2 && links.persisted.isEmpty)
+        precondition(links.links.results.allSatisfy{$0.counts.made == 1 && $0.status == "成功"})
+        precondition(fact(out.appendingPathComponent(firstLink.lastPathComponent))?.key == fact(firstLink)?.key)
+        links.showCopies = true
+        links.openLinkHistory()
+        precondition(!links.showCopies && links.page == 2 && links.selected == links.jobs.first?.id)
+        let existing = try Engine().plan([Source(url:firstLink)],out)
+        let filter = LinkFilter(index:2,term:"第一",collapsed:[],approved:[])
+        precondition(filter.match(existing).0 == [0])
+        let clash = url.appendingPathComponent("clash")
+        let occupied = out.appendingPathComponent("clash")
+        for f in [clash,occupied] {try Data("identical".utf8).write(to:f)}
+        links.prefs.record = false
+        links.sources = [Source(url:clash)]
+        links.dest = out
+        links.linkStrict = true
+        links.preview()
+        await links.task?.value
+        let reviewed = links.plan!
+        links.enqueueLinks()
+        precondition(links.linkTask == nil && links.plan != nil)
+        links.conversions[occupied.path] = try Engine().compareLink(reviewed.entries[0],root:reviewed.destKey)
+        links.enqueueLinks(confirmed:UUID())
+        precondition(links.linkTask == nil)
+        links.preview()
+        await links.task?.value
+        precondition(links.conversions.isEmpty)
+        let currentPlan = links.plan!
+        links.conversions[occupied.path] = try Engine().compareLink(currentPlan.entries[0],root:currentPlan.destKey)
+        links.enqueueLinks(confirmed:currentPlan.id)
+        await links.linkTask?.value
+        precondition(fact(occupied)?.key == fact(clash)?.key && links.links.results.first?.backups.count == 1)
+        print("PASS hard link drafts, queue pause, serial execution, privacy, filtering and history")
         let spec = try PropertyListSerialization.propertyList(from:Data(contentsOf:URL(fileURLWithPath:"Info.plist")),format:nil) as! [String:Any]
         let services = spec["NSServices"] as! [[String:Any]]
         precondition(services.count == FinderAction.allCases.count)

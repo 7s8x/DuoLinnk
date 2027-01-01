@@ -4,7 +4,7 @@
 
 **两个名字，同一个文件。** · Two names, one file.
 
-智能复制文件和目录，递归创建硬链接，查找同一文件的多个路径，核验历史任务并补建缺失链接。
+递归创建硬链接，智能复制文件和目录，查找同一文件的多个路径，核验历史任务并补建缺失链接。
 
 **v1.1.0** 包含智能复制、断点续传、失败重试、SHA-256 校验、历史补传、增量比对、保留原件的替换及可选 rsync。
 
@@ -38,7 +38,9 @@ DuoLinnk 使用临时签名，尚未通过 Apple 公证。如果看到下图，�
 
 ## 第一次使用
 
-1. **硬链接**　添加文件或文件夹，选择同一个卷上的目标目录。预览会列出待创建、已关联和冲突项。添加整个文件夹时保留顶层目录和子目录。已有目标不会被覆盖，跨卷操作会被拒绝。
+本地开发版 v1.1.1 新增硬链接冲突比对、备份转换和队列管理。上方下载链接仍为 v1.1.0。
+
+1. **硬链接**　添加文件或文件夹，选择同一个卷上的目标目录。预览会列出待创建、已关联和冲突项。添加整个文件夹时保留顶层目录和子目录。同名默认跳过，跨卷操作会被拒绝。仅对通过 SHA-256 比对且明确确认的项目，才会备份原件并转换。
 2. **复制**　选择来源和目标，查看自动检查结果，点击「开始复制」。软件自动选择复制方式。「高级选项」仅影响本次任务。同名文件默认跳过。在「处理冲突」逐项选择后，确认替换会保留原件。增量快筛依据大小、修改时间及可用历史，严格比对使用 SHA-256。支持本地和已挂载共享目录，不自动连接远程服务。等待队列只在本次运行中保留。分块读写开启续传时，可在中断后从「历史 → 复制 → 预览补传」恢复。
 3. **查询**　拖入下载目录。若出现「未完全定位」，把媒体库加入查询范围再刷新。用「双文件比对」检查两个路径是否指向同一个文件。
 4. **历史**　在「复制」中按需核验内容、勾选缺失项补传，同名冲突不会被覆盖。「硬链接」中，来源新增文件或目标路径丢失后，点击「重新核验」。在「预览补链」中勾选需要补建的项目。目标额外文件仅供查看。取消或中断会保留已完成的部分，请先核验再继续。
@@ -71,6 +73,8 @@ zsh package.sh
 首次构建生成 `dist/DuoLinnk.app`，再次构建请查看脚本输出路径。请在 Apple 芯片 Mac 上打包。
 
 ## English
+
+The v1.1.1 development build adds a hard link queue and opt-in conversion of matching files. The v1.1.0 download does not include these changes. [Hard link guide](docs/HardLinks.md)
 
 **v1.1.0** includes independent copies, APFS clones, resumable streams, retries, SHA-256 verification, selective recovery, incremental comparisons, replacements with backups and optional rsync. See the [Copy guide](docs/Copy.md) and [privacy notice](PRIVACY.md).
 

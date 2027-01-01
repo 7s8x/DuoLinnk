@@ -113,6 +113,16 @@ struct Archive:Codable {
                     while roots[path.path] == nil && path.path != "/" { path.deleteLastPathComponent() }
                     guard let base = roots[path.path],base + Array(e.src.pathComponents.dropFirst(path.pathComponents.count)) == e.dst.pathComponents else {throw Failure("明细与任务目录不符")}
                 }
+                if let raw = e.linkBackup {
+                    let backup = URL(fileURLWithPath:raw)
+                    let leaf = backup.lastPathComponent
+                    guard raw == backup.path, valid(backup),
+                          backup.deletingLastPathComponent().path == e.dst.deletingLastPathComponent().path,
+                          leaf.hasPrefix("DuoLinnk-"),leaf.hasSuffix(".backup"),
+                          UUID(uuidString:String(leaf.dropFirst(9).dropLast(7))) != nil else {
+                        throw Failure("明细路径无效")
+                    }
+                }
                 job.entries[i].check = ""
             }
             job.verified = nil

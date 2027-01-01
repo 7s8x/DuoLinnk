@@ -1,5 +1,12 @@
 # DuoLinnk for macOS 更新记录
 
+## 1.1.1　硬链接工作区（开发中）
+
+- 硬链接移到首位，增加最终位置、兼容性提示、逻辑大小估算、状态筛选和路径搜索。
+- 同名冲突按需进行 SHA-256 比对，支持逐项选择、再次确认和保留备份的转换。
+- 新增串行队列、暂停继续、取消、进度和创建速率，隔离损坏的历史记录。
+- Hard links now open first by default. Review conflicts, opt into verified backup conversions and manage a session queue.
+
 ## 1.1.0　智能复制 · Smart Copy
 
 从 v1.1.0 起仅支持 Apple 芯片 Mac（arm64），最低 macOS 13。Intel 用户可继续使用 v1.0.1。

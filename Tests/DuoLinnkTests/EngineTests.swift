@@ -148,6 +148,8 @@ func XCTAssertThrowsError<T>(_ block:@autoclosure ()throws->T) {
             throw Failure("Checkpoint never reached")
         }
         try await EngineTests().testStageCancellation()
+        try EngineTests().testLinkConversion()
+        try await EngineTests().testPausedLinkCancellation()
         try EngineTests().testRecoveryFaults()
         try await EngineTests().testCopies()
         try await EngineTests().testReliableCopy()
@@ -999,5 +1001,94 @@ extension EngineTests {
             else {XCTAssertTrue(entries.contains(where:{$0.hasSuffix("/other")}))}
         }
         print("PASS cancellation before rsync handoff, foreign entry preserved and reported")
+    }
+}
+
+extension EngineTests {
+    func testLinkConversion() throws {
+        let src = try dir("input"), dst = try dir("output")
+        let source = src.appendingPathComponent("电影.mkv")
+        let target = dst.appendingPathComponent("电影.mkv")
+        let content = Data("new".utf8)
+        try content.write(to:source)
+        try content.write(to:target)
+        let old = fact(target)!.key
+        let plan = try engine.plan([Source(url:source)],dst)
+        let entry = plan.entries[0]
+        XCTAssertEqual(entry.logicalBytes,3)
+        XCTAssertEqual(entry.result,"同名冲突")
+        let match = try engine.compareLink(entry,root:plan.destKey)
+        XCTAssertTrue(match.equal)
+        let control = LinkControl(approved:[target.path:match])
+        _ = try engine.execute(plan)
+        XCTAssertEqual(fact(target)?.key,old)
+        let blocked = try engine.execute(plan,control:control) { snapshot in
+            if snapshot.entries.first?.linkBackup != nil {throw Failure("no journal")}
+        }
+        XCTAssertEqual(blocked.status,"部分完成")
+        XCTAssertEqual(fact(target)?.key,old)
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath:dst.path),["电影.mkv"])
+        try Data("bad".utf8).write(to:target)
+        let stale = try engine.execute(plan,control:control)
+        XCTAssertEqual(stale.status,"部分完成")
+        XCTAssertEqual(try Data(contentsOf:target),Data("bad".utf8))
+        XCTAssertTrue(try !engine.compareLink(entry,root:plan.destKey).equal)
+        try content.write(to:target)
+        let approval = try engine.compareLink(entry,root:plan.destKey)
+        let history = Store(file:root.appendingPathComponent("test.sqlite"))
+        var beforeMove = false
+        let result = try engine.execute(plan,control:LinkControl(approved:[target.path:approval])) { snapshot in
+            try history.save(snapshot)
+            if snapshot.entries[0].linkBackup != nil && fact(target)?.key == approval.conflict.target.key {beforeMove = true}
+        }
+        XCTAssertTrue(beforeMove)
+        XCTAssertEqual(result.status,"成功")
+        XCTAssertEqual(fact(target)?.key,fact(source)?.key)
+        let backup = URL(fileURLWithPath:try history.load()[0].entries[0].linkBackup!)
+        XCTAssertEqual(fact(backup)?.key,approval.conflict.target.key)
+        XCTAssertEqual(try Data(contentsOf:backup),content)
+        XCTAssertEqual(try engine.verify(result).entries[0].check,"仍关联")
+        var conn:OpaquePointer?
+        XCTAssertEqual(sqlite3_open(history.file.path,&conn),SQLITE_OK)
+        defer {sqlite3_close(conn)}
+        XCTAssertEqual(sqlite3_exec(conn,"INSERT INTO jobs VALUES('malformed',x'01')",nil,nil,nil),SQLITE_OK)
+        var damaged = 0
+        XCTAssertEqual(try history.load {damaged += 1}.count,1)
+        XCTAssertEqual(damaged,1)
+        let restored = try Archive.read(Archive(jobs:[result]).encode(),excluding:[])
+        XCTAssertEqual(restored.first?.entries.first?.linkBackup,backup.path)
+        var bad = result
+        bad.entries[0].linkBackup = source.path
+        XCTAssertThrowsError(try Archive.read(Archive(jobs:[bad]).encode(),excluding:[]))
+        print("PASS damaged link history isolated, validated backup path on import")
+        print("PASS hard link conversion: opt-in, stale approval, failed journal, retained original and history")
+    }
+}
+
+extension EngineTests {
+    func testPausedLinkCancellation() async throws {
+        let dst = try dir("target")
+        let source = try file("source")
+        let p = try engine.plan([Source(url:source)],dst)
+        let gate = CopyGate()
+        gate.setPaused(true)
+        let (ready,signal) = AsyncStream<Void>.makeStream()
+        let worker = Task.detached {
+            defer {signal.finish()}
+            return try Engine().execute(p,control:LinkControl(gate:gate)) {_ in signal.yield(())}
+        }
+        for await _ in ready {break}
+        XCTAssertTrue(fact(p.entries[0].dst) == nil)
+        worker.cancel()
+        let result = try await worker.value
+        XCTAssertEqual(result.status,"已取消")
+        XCTAssertTrue(fact(p.entries[0].dst) == nil)
+        let fresh = CopyGate()
+        fresh.setPaused(true)
+        let resume = Task.detached {try Engine().execute(p,control:LinkControl(gate:fresh))}
+        fresh.setPaused(false)
+        XCTAssertEqual(try await resume.value.status,"成功")
+        XCTAssertEqual(fact(p.entries[0].dst)?.key,fact(source)?.key)
+        print("PASS paused link cancellation, resume and file identity")
     }
 }

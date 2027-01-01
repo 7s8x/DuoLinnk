@@ -1,6 +1,6 @@
 import SwiftUI
 @main struct Preview {
-    @MainActor static func main() throws {
+    @MainActor static func main() async throws {
         let app = NSApplication.shared
         app.applicationIconImage = NSImage(contentsOfFile:"Artwork/DuoLinnk.icns")
         let model = Model(load:false)
@@ -12,6 +12,7 @@ import SwiftUI
         for i in 1...10 { try Data("demo".utf8).write(to:src.appendingPathComponent("山海纪行 · 第\(i)集.mkv"),options:.withoutOverwriting) }
         let e = Engine()
         model.sources = [Source(url:src)]; model.dest = dst
+        model.linkStorage = try StorageCheck.inspect(dst)
         model.plan = try e.plan(model.sources,dst)
         let job = try e.execute(model.plan!)
         try fm.moveItem(at:job.files[0].dst,to:root.appendingPathComponent("backup"))
@@ -20,14 +21,14 @@ import SwiftUI
         model.jobs = [try e.verify(job)]; model.selected = job.id
         model.inputs = [src]; model.report = e.report([src],deep:true,scopes:[dst])
         model.results = QueryRows(model.report.hits); model.selection = [model.report.hits.first!.id]
-        for n in 0..<34 {
+        for n in 0..<40 {
             print("Rendering preview",n)
             fflush(stdout)
             let page = n >= 28 ? 0 : n < 13 ? n : [0,1,2,4,8,0,1,2,4,0,1,2,4,3,10][n-13]
-            let dark = (13...21).contains(n) || n == 29 || n == 30
-            model.prefs.language = n == 9 || (13...17).contains(n) || (22...27).contains(n) || n == 30 || n == 31 || n == 33 ? "en" : "zh-Hans"
+            let dark = (13...21).contains(n) || n == 29 || n == 30 || n >= 37
+            model.prefs.language = n == 9 || (13...17).contains(n) || (22...27).contains(n) || n == 30 || n == 31 || n == 33 || n >= 37 ? "en" : "zh-Hans"
             model.page = min(page,2)
-            if n >= 28 {
+            if (28...33).contains(n) {
                 let target = root.appendingPathComponent("照片归档")
                 try fm.createDirectory(at:target,withIntermediateDirectories:true)
                 model.page = 3
@@ -48,7 +49,7 @@ import SwiftUI
                 model.copies.progress = CopyProgress(file:"山海纪行 · 第 8 集.mkv",method:"直接读写",finished:7,logical:53_300_000_000,transferred:53_300_000_000)
                 model.copies.rates = (0..<60).map{100_000_000 + sin(Double($0))*7_000_000}
             }
-            if n >= 32 {
+            if (32...33).contains(n) {
                 let db = try TransferStore(root.appendingPathComponent("preview.sqlite"))
                 if n == 32 {
                     var preview = model.copies.preview!
@@ -65,8 +66,27 @@ import SwiftUI
                 model.copies.active = nil
                 model.copies.queue = []
             }
+            if n >= 34 {
+                model.page = 1
+                model.links = LinkWorkspace()
+                if n == 34 {
+                    try Data("demo".utf8).write(to:job.files[0].dst,options:.withoutOverwriting)
+                    try Data("diff".utf8).write(to:dst.appendingPathComponent("纪录片/新增节目.mkv"),options:.withoutOverwriting)
+                    try Data("sample".utf8).write(to:src.appendingPathComponent("海岸线.mkv"))
+                }
+                let p = try e.plan(model.sources,dst)
+                model.plan = p
+                if n == 36 || n == 39 {
+                    model.links.showing = true
+                    model.links.active = LinkRequest(plan:p,record:false,approved:[:],total:10)
+                    model.links.sample = LinkProgress(current:"山海纪行 · 第 7 集.mkv",made:6,done:8)
+                    model.links.queue = [LinkRequest(plan:job,record:false,approved:[:],total:10)]
+                    model.links.rates = (0..<60).map{80+sin(Double($0))*6}
+                }
+            }
             let base:AnyView
             switch page {
+            case 0 where n == 35 || n == 38: base = AnyView(LinkConflicts(m:model,job:model.plan!).background(Color(nsColor:.windowBackgroundColor)))
             case 0...2: base = AnyView(Shell(m:model))
             case 3: base = AnyView(RepairSheet(job:model.jobs[0],apply:{_ in}))
             case 10: base = AnyView(ScanSummary(m:model))
@@ -80,7 +100,7 @@ import SwiftUI
             w.contentView = view
             w.setContentSize(size)
             w.display()
-            RunLoop.current.run(until:Date().addingTimeInterval(0.3))
+            try await Task.sleep(nanoseconds:n >= 34 ? 800_000_000:300_000_000)
             view.layoutSubtreeIfNeeded()
             let bitmap = view.bitmapImageRepForCachingDisplay(in:view.bounds)!
             view.cacheDisplay(in:view.bounds,to:bitmap)

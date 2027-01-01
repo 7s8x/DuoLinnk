@@ -52,6 +52,9 @@ struct History:View {
                     .onReceive(m.focusSearch){page in if page == 2 {searchFocused = true}}
                 if searching {ProgressView().controlSize(.small)}
             }
+            if m.damagedLinkRecords > 0 {
+                Text(m.ui.format("有 %lld 条硬链接历史损坏，已跳过并保留原始数据。",m.damagedLinkRecords)).foregroundColor(.attention)
+            }
             if m.jobs.isEmpty {
                 Empty(symbol:"clock.arrow.circlepath",title:"暂无任务",caption:"完成创建后，可在这里查看报告和重新核验").padding(.bottom,24)
             } else if visible.isEmpty {
@@ -107,6 +110,10 @@ struct History:View {
                             Text(m.ui.message(e.result)).lineLimit(1).help(m.ui.message(e.result))
                             Text(LocalizedStringKey(e.check)).foregroundColor(e.check=="仍关联" ? .good:.attention)
                             Button { NSWorkspace.shared.activateFileViewerSelecting([fact(e.dst) == nil ? e.src:e.dst]) } label:{ Image(systemName:"folder") }.buttonStyle(.plain).help("在 Finder 中显示").accessibilityLabel("在 Finder 中显示")
+                            if let backup = e.linkBackup {
+                                Button {NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath:backup)])}
+                                label:{Image(systemName:"archivebox")}.help(m.ui("原文件备份")+" · "+backup)
+                            }
                             Button("查询"){m.scan([e.targetOnly || fact(e.src) == nil ? e.dst:e.src])}.buttonStyle(.link)
                         }
                     }

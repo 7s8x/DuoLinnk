@@ -129,22 +129,26 @@ enum CompletionNotice {
     }
 
     func applicationShouldTerminate(_ sender:NSApplication) -> NSApplication.TerminateReply {
-        guard model.running || model.copyTask != nil else {return .terminateNow}
+        guard model.running || model.copyTask != nil || model.linkTask != nil else {return .terminateNow}
         let alert = NSAlert()
         alert.messageText = model.ui("DuoLinnk 仍在处理任务")
         alert.informativeText = model.ui("退出将取消等待队列，保留已完成文件和已保存的续传进度。")
         alert.addButton(withTitle:model.ui("继续运行"))
         alert.addButton(withTitle:model.ui("取消任务并退出"))
         guard alert.runModal() == .alertSecondButtonReturn else {return .terminateCancel}
+        let link = model.linkTask
+        model.links.queue = []
+        model.cancelLinks()
         let copy = model.copyTask
         model.copies.queue = []
         model.cancelCopy()
         let task = model.task
         task?.cancel()
         Task { @MainActor in
+            await link?.value
             await copy?.value
             await task?.value
-            sender.reply(toApplicationShouldTerminate:!model.running && model.copyTask == nil && model.error.isEmpty)
+            sender.reply(toApplicationShouldTerminate:!model.running && model.copyTask == nil && model.linkTask == nil && model.error.isEmpty)
         }
         return .terminateLater
     }
