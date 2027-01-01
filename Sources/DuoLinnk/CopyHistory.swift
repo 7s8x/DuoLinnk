@@ -4,7 +4,10 @@ extension Model {
     func refreshCopyHistory() {
         guard let file = transferFile else {return}
         do {
-            copyRecords = try TransferStore(file).list()
+            let listing = try TransferStore(file).listing()
+            copyRecords = listing.records
+            damagedCopyRecords = listing.damaged
+            if !copyRecords.contains(where:{$0.id == copyReviewID}) {copyReviewID = nil; copyReview = nil}
             if copyReviewID == nil {copyReviewID = copyRecords.first?.id}
         } catch {self.error = error.localizedDescription}
     }
@@ -66,6 +69,9 @@ struct CopyHistory:View {
                 SearchBox(prompt:"搜索名称或状态",term:$search,focus:$focused).frame(width:220)
                     .onReceive(m.focusSearch){if $0 == 2 {focused = true}}
                 Button("刷新"){m.refreshCopyHistory()}
+            }
+            if m.damagedCopyRecords > 0 {
+                Text(m.ui.format("有 %lld 条复制历史摘要损坏，已跳过并保留原始数据。",m.damagedCopyRecords)).foregroundStyle(.orange)
             }
             if records.isEmpty {
                 Empty(symbol:"doc.on.doc",title:"暂无复制记录",caption:"启用历史记录后，已启动的复制任务会显示在这里。")

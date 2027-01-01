@@ -44,6 +44,8 @@ struct TransferEvent: Codable {
     var attempts = 0
     var baseline:CopyBaseline?
     var backup:String?
+    var pendingBackup:String?
+    var residue:String?
 }
 
 // A task's immutable manifest is written once. Each file has its own durable checkpoint.
@@ -97,10 +99,19 @@ final class TransferStore {
     func save(_ record:TransferRecord) throws {
         try sql("UPDATE transfers SET summary=?2 WHERE id=?1",[record.id.uuidString],[try JSONEncoder().encode(record)])
     }
-    func list() throws -> [TransferRecord] {
+    func list() throws -> [TransferRecord] { try listing().records }
+    func listing() throws -> (records:[TransferRecord],damaged:Int) {
+        var damaged = 0
         var rows = [TransferRecord]()
-        try sql("SELECT summary FROM transfers ORDER BY rowid DESC") {rows.append(try self.decode($0,TransferRecord.self))}
-        return rows
+        try sql("SELECT summary,id FROM transfers ORDER BY rowid DESC") { stmt in
+            guard let row = try? self.decode(stmt,TransferRecord.self),
+                  let raw = sqlite3_column_text(stmt,1), String(cString:raw) == row.id.uuidString else {
+                damaged += 1
+                return
+            }
+            rows.append(row)
+        }
+        return (rows,damaged)
     }
     func plan(_ id:UUID) throws -> CopyPlan {
         var p:CopyPlan?
@@ -268,6 +279,21 @@ extension Engine {
             var target = stat()
             let exists = lstat(path,&target) == 0
             guard exists || errno == ENOENT else {review.states[path] = "路径不可用"; continue}
+            if let proposed = event?.pendingBackup, let conflict = item.conflict {
+                let backup = URL(fileURLWithPath:proposed)
+                var saved = stat()
+                let leaf = backup.lastPathComponent
+                if backup.deletingLastPathComponent().path == e.dst.deletingLastPathComponent().path,
+                   leaf.hasPrefix("DuoLinnk-"), leaf.hasSuffix(".backup"),
+                   UUID(uuidString:String(leaf.dropFirst(9).dropLast(7))) != nil,
+                   lstat(proposed,&saved) == 0, Fact(saved).file, CopyStamp(saved) == conflict.target {
+                    review.events[path]?.backup = proposed
+                } else {
+                    review.states[path] = "替换未确认，请检查原件"
+                    continue
+                }
+                if !exists {review.states[path] = "替换未确认，请检查原件"; continue}
+            }
             if e.dir {
                 var dir = item
                 if let key = e.key, fact(e.src)?.key != key {review.states[path] = "来源已变化";continue}

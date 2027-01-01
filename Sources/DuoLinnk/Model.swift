@@ -8,6 +8,12 @@ import Combine
     var pendingOpen:Task<Void,Never>?
     @Published var prefs = Preferences() {
         didSet {
+            if oldValue.record && !prefs.record {
+                for i in copies.queue.indices where !copies.queue[i].recovery {
+                    copies.queue[i].persist = false
+                    copies.queue[i].resume = false
+                }
+            }
             if savePreferences {prefs.save()}
             if prefs.recursive != oldValue.recursive && inputs.isEmpty { deep = prefs.recursive }
             if prefs.destination != oldValue.destination && (dest == nil || dest?.path == oldValue.destination) {
@@ -28,6 +34,7 @@ import Combine
         return (scopes + prefs.folders.map{URL(fileURLWithPath:$0,isDirectory:true)}).filter{seen.insert($0.path).inserted}
     }
     @Published var showCopies = false
+    @Published var damagedCopyRecords = 0
     @Published var copyRecords = [TransferRecord]()
     @Published var copyReview:CopyReview?
     @Published var copyReviewID:UUID?

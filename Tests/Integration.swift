@@ -9,6 +9,24 @@ import SwiftUI
         bridge.applicationDidFinishLaunching(Notification(name:NSApplication.didFinishLaunchingNotification))
         precondition((app.servicesProvider as? SystemBridge) === bridge)
         let url = URL(fileURLWithPath:CommandLine.arguments[1],isDirectory:true)
+        let queueDB = url.appendingPathComponent("queue.sqlite")
+        let queueModel = Model(load:false,transferFile:queueDB)
+        queueModel.prefs.record = true
+        let output = url.appendingPathComponent("queue")
+        try FileManager.default.createDirectory(at:output,withIntermediateDirectories:false)
+        for i in 1...3 {
+            let src = url.appendingPathComponent("input-\(i)")
+            try Data("sample".utf8).write(to:src)
+            if i == 3 {queueModel.prefs.record = false}
+            queueModel.copies.preview = try Engine().planCopy([Source(url:src)],to:output,mode:.physical)
+            queueModel.enqueueCopy()
+        }
+        queueModel.prefs.record = true
+        precondition(queueModel.copies.queue.count == 2 && queueModel.copies.queue.allSatisfy{!$0.persist && !$0.resume})
+        while let worker = queueModel.copyTask {await worker.value}
+        let rows = try TransferStore(queueDB).list()
+        precondition(rows.count == 1 && rows[0].title.contains("input-1") && queueModel.copies.completed.count == 3)
+        print("PASS pending copies stay private after re-enabling history")
         let dst = url.appendingPathComponent("目标",isDirectory:true)
         let a = url.appendingPathComponent("第一集.txt"), b = url.appendingPathComponent("第二集.txt")
         try FileManager.default.createDirectory(at:dst,withIntermediateDirectories:false)

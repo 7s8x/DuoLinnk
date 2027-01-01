@@ -1,4 +1,5 @@
 import Foundation
+import SQLite3
 
 final class EngineTests {
     let fm = FileManager.default
@@ -123,6 +124,17 @@ func XCTAssertThrowsError<T>(_ block:@autoclosure ()throws->T) {
 }
 @main struct Runner {
     static func main() async throws {
+        // Simulate a local rsync that has published its payload but has not exited yet.
+        if CommandLine.arguments.count == 4, CommandLine.arguments[1] == "--",
+           CommandLine.arguments[2].hasSuffix("/stage-fixture"), CommandLine.arguments[3].hasSuffix("/payload") {
+            let output = URL(fileURLWithPath:CommandLine.arguments[3])
+            try Data("payload".utf8).write(to:output,options:.withoutOverwriting)
+            if try Data(contentsOf:URL(fileURLWithPath:CommandLine.arguments[2])) == Data("foreign".utf8) {
+                try Data("keep".utf8).write(to:output.deletingLastPathComponent().appendingPathComponent("other"),options:.withoutOverwriting)
+            }
+            try await Task.sleep(nanoseconds:500_000_000)
+            return
+        }
         if CommandLine.arguments.count == 3 && CommandLine.arguments[1] == "--checkpoint-child" {
             let root = URL(fileURLWithPath:CommandLine.arguments[2])
             let db = try TransferStore(root.appendingPathComponent("child.sqlite"))
@@ -135,6 +147,8 @@ func XCTAssertThrowsError<T>(_ block:@autoclosure ()throws->T) {
             }
             throw Failure("Checkpoint never reached")
         }
+        try await EngineTests().testStageCancellation()
+        try EngineTests().testRecoveryFaults()
         try await EngineTests().testCopies()
         try await EngineTests().testReliableCopy()
         try EngineTests().testIncremental()
@@ -894,5 +908,96 @@ extension EngineTests {
             XCTAssertEqual(try Data(contentsOf:out.appendingPathComponent(src.lastPathComponent)),original)
             print("rsync OK",p.rsync!.version)
         }
+    }
+}
+
+extension EngineTests {
+    func testRecoveryFaults() throws {
+        let src = try dir("src"), dst = try dir("dst")
+        let source = try file("src/one"), target = try file("dst/one")
+        let original = try Data(contentsOf:target)
+        let db = root.appendingPathComponent("history.sqlite")
+        let store = try TransferStore(db)
+        var conn:OpaquePointer?
+        XCTAssertEqual(sqlite3_open(db.path,&conn),SQLITE_OK)
+        defer {sqlite3_close(conn)}
+        func sql(_ text:String) {XCTAssertEqual(sqlite3_exec(conn,text,nil,nil,nil),SQLITE_OK)}
+        func replace() throws -> CopyPlan {
+            var p = try engine.planCopy([Source(url:source)],to:dst,mode:.physical)
+            p.selectReplacements([target.path])
+            p.persist = true
+            return p
+        }
+        sql("CREATE TRIGGER deny BEFORE INSERT ON events BEGIN SELECT RAISE(FAIL,'test'); END")
+        XCTAssertTrue(try engine.copy(replace(),store:store).failed > 0)
+        XCTAssertEqual(try Data(contentsOf:target),original)
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath:dst.path),["one"])
+        sql("DROP TRIGGER deny")
+        sql("CREATE TRIGGER denyFinal BEFORE INSERT ON events WHEN EXISTS(SELECT 1 FROM events WHERE id=NEW.id AND path=NEW.path) BEGIN SELECT RAISE(FAIL,'test'); END")
+        let p = try replace()
+        let result = try engine.copy(p,store:store)
+        XCTAssertTrue(result.failed > 0 && result.backupTargets == [target.path])
+        let review = try engine.reviewCopy(p.id,store:TransferStore(db),strict:true)
+        XCTAssertEqual(review.events[target.path]?.backup,result.backups.first)
+        XCTAssertEqual(try Data(contentsOf:URL(fileURLWithPath:result.backups[0])),original)
+        XCTAssertEqual(try Data(contentsOf:target),try Data(contentsOf:source))
+        try fm.moveItem(at:target,to:root.appendingPathComponent("published"))
+        let interrupted = try engine.reviewCopy(p.id,store:TransferStore(db),strict:false)
+        XCTAssertTrue(interrupted.eligible.isEmpty && interrupted.events[target.path]?.backup != nil)
+        sql("DROP TRIGGER denyFinal")
+        sql("INSERT INTO transfers VALUES('bad',x'01',x'01')")
+        let listing = try store.listing()
+        XCTAssertEqual(listing.damaged,1)
+        XCTAssertEqual(listing.records.count,2)
+        _ = try file("src/two")
+        var both = try engine.planCopy([Source(url:src)],to:dst,mode:.physical)
+        both.persist = true
+        _ = try engine.copy(both,store:store)
+        try fm.moveItem(at:dst.appendingPathComponent("src"),to:root.appendingPathComponent("saved"))
+        let preview = try engine.reviewCopy(both.id,store:store,strict:false)
+        let part = try engine.copy(preview.selection([dst.appendingPathComponent("src/one").path]),store:store)
+        XCTAssertEqual(part.remaining,1)
+        XCTAssertEqual(try store.list().first?.status,"部分补传")
+        print("PASS replacement journal faults, missing publication, damaged summary and partial recovery")
+    }
+}
+
+extension EngineTests {
+    func testStageCancellation() async throws {
+        let executable = URL(fileURLWithPath:CommandLine.arguments[0]).standardizedFileURL
+        var s = stat()
+        XCTAssertEqual(lstat(executable.path,&s),0)
+        let tool = RsyncTool(path:executable.path,stamp:CopyStamp(s),version:"test")
+        for kind in ["clean","foreign"] {
+            let parent = try dir(kind)
+            let input = parent.appendingPathComponent("stage-fixture")
+            try Data(kind.utf8).write(to:input)
+            let fd = open(parent.path,O_DIRECTORY|O_RDONLY)
+            defer {close(fd)}
+            let worker = Task.detached {
+                try tool.stage(source:input,parent:parent,directory:fd,gate:CopyGate())
+            }
+            var observed = false
+            for _ in 0..<500 {
+                if try fm.subpathsOfDirectory(atPath:parent.path).contains(where:{$0.hasSuffix("/payload")}) {
+                    observed = true
+                    worker.cancel()
+                    break
+                }
+                try await Task.sleep(nanoseconds:5_000_000)
+            }
+            XCTAssertTrue(observed)
+            do {_ = try await worker.value; preconditionFailure("unexpected handoff")}
+            catch is CancellationError {XCTAssertEqual(kind,"clean")}
+            catch {
+                XCTAssertEqual(kind,"foreign")
+                XCTAssertTrue(error.localizedDescription.contains(parent.path+"/.duolinnk-rsync-"))
+            }
+            let entries = try fm.subpathsOfDirectory(atPath:parent.path)
+            XCTAssertTrue(!entries.contains(where:{$0.hasSuffix("/payload")}))
+            if kind == "clean" {XCTAssertEqual(entries,["stage-fixture"])}
+            else {XCTAssertTrue(entries.contains(where:{$0.hasSuffix("/other")}))}
+        }
+        print("PASS cancellation before rsync handoff, foreign entry preserved and reported")
     }
 }

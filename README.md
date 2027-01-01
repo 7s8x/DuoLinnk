@@ -6,7 +6,7 @@
 
 智能复制文件和目录，递归创建硬链接，查找同一文件的多个路径，核验历史任务并补建缺失链接。
 
-源码中的智能复制从 v1.1.0 开始提供，v1.2.0 增加断点续传、重试、SHA-256 校验及复制历史。v1.3.0 增加增量比对、逐项备份替换和可选 rsync 引擎。下方 v1.0.1 正式包尚未包含此功能。
+下一次 GitHub 正式版计划为 **v1.1.0**，包含智能复制、断点续传、失败重试、SHA-256 校验、历史补传、增量比对、保留原件的替换及可选 rsync。当前内部测试版为 v1.3.0 Build 18。下方 v1.0.1 正式包尚未包含复制功能。
 
 **[下载 v1.0.1 通用版](https://github.com/7s8x/DuoLinnk/releases/download/v1.0.1/DuoLinnk-1.0.1-macOS-Universal.zip)** · [发布说明与校验文件](https://github.com/7s8x/DuoLinnk/releases/tag/v1.0.1) · [隐私说明](PRIVACY.md) · [MIT](LICENSE)
 
@@ -70,7 +70,9 @@ zsh package.sh
 
 ## English
 
-Starting with v1.1.0, the Copy tab supports independent copies and same-volume APFS clones. Version 1.2.0 adds resumable streams, transient retries, SHA-256 verification and copy history. Version 1.3.0 adds incremental comparisons, confirmed replacements with sibling backups, and optional rsync for local and mounted paths. The v1.0.1 download does not include Copy. DuoLinnk creates hard links recursively, locates linked paths and repairs missing links from task history. One Universal app supports Intel and Apple silicon on macOS 13 or later. Hard links share content and require the same volume. They do not protect against changes to the file.
+The next planned GitHub release, **v1.1.0**, includes independent copies, APFS clones, resumable streams, retries, SHA-256 verification, selective recovery, incremental comparisons, replacements with backups and optional rsync. The internal test build is v1.3.0 (18). The v1.0.1 download does not include Copy. See the [Copy guide](docs/Copy.md) and [privacy notice](PRIVACY.md).
+
+One Universal app supports Intel and Apple silicon on macOS 13 or later. Hard links share content and require the same volume. They do not protect against changes to the file.
 
 The downloadable app is ad hoc signed and has not been notarized by Apple. If macOS cannot verify the app, click **Done**. Only if you trust the source and have verified the checksum, go to **System Settings → Privacy & Security → Open Anyway** and confirm. To build locally, run the commands above. [Privacy and data handling](PRIVACY.md#english-summary)
 

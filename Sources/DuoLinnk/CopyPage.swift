@@ -341,7 +341,7 @@ struct CopyPage:View {
                                 HStack {
                                     Text(result.title).bold().lineLimit(1).truncationMode(.middle)
                                     Spacer()
-                                    Text(m.ui(result.status)).foregroundColor(result.status == "复制完成" ? .good:.attention)
+                                    Text(m.ui(result.status)).foregroundColor(["复制完成","补传完成"].contains(result.status) ? .good:.attention)
                                 }
                                 Text(m.ui.format("文件 %lld · 新建目录 %lld · 跳过 %lld · 失败 %lld",result.progress.finished,result.progress.directories,result.skipped,result.progress.failed)).foregroundStyle(.secondary)
                                 Text(m.ui.format("已校验 %lld · 自动重试 %lld",result.progress.verified,result.progress.retries)).font(.caption).foregroundStyle(.secondary)
@@ -355,8 +355,12 @@ struct CopyPage:View {
                                         m.addCopies(result.fallback)
                                     }.disabled(!c.sources.isEmpty)
                                 }
+                                if result.progress.remaining > 0 {
+                                    Text(m.ui.format("仍有 %lld 项待处理，请重新核验。",result.progress.remaining))
+                                }
                                 if !result.progress.backups.isEmpty {
-                                    DisclosureGroup("原文件备份"){Text(result.progress.backups.joined(separator:"\n")).textSelection(.enabled)}
+                                    Text(m.ui("请保留备份路径，未记录的对应关系将在退出后丢失。")).font(.caption)
+                                    DisclosureGroup("原文件备份"){Text(zip(result.progress.backupTargets,result.progress.backups).map { $0 + " → " + $1 }.joined(separator:"\n")).textSelection(.enabled)}
                                 }
                                 if !result.progress.notes.isEmpty {
                                     DisclosureGroup("错误详情（前 100 项）"){Text(result.progress.notes.joined(separator:"\n")).textSelection(.enabled)}

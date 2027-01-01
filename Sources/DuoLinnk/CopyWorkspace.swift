@@ -161,7 +161,7 @@ extension Model {
             } catch {
                 final = CopyProgress(failed:1,notes:[language.message(error.localizedDescription)])
             }
-            let status = Task.isCancelled ? "已取消" : final.failed > 0 ? "复制有错误" : "复制完成"
+            let status = Task.isCancelled ? "已取消" : final.failed > 0 ? "复制有错误" : (final.recoveryStatus ?? "复制完成")
             await MainActor.run {
                 self.copies.completed.insert(CopySummary(title:p.title,status:status,progress:final,skipped:p.skipped,
                     fallback:final.needsFallback ? p.sources : [],dest:p.dest,skipHidden:p.skipHidden,attributes:p.attributes),at:0)

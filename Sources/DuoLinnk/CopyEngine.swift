@@ -97,6 +97,9 @@ struct CopyProgress {
     var needsFallback = false
     var notes = [String]()
     var backups = [String]()
+    var backupTargets = [String]()
+    var remaining = 0
+    var recoveryStatus:String?
     mutating func note(_ text:String) {
         if notes.count < 100 { notes.append(text) }
     }
@@ -220,7 +223,11 @@ extension Engine {
                   UUID(uuidString:String(temp.dropFirst(10).dropLast(8))) != nil else {throw Failure("续传文件不匹配")}
         }
         var stage:RsyncStage?
-        defer {stage?.finish(in:to)}
+        defer {
+            if let stage, !stage.finish(in:to) {
+                event.residue = path.appendingPathComponent(stage.folder).path
+            }
+        }
         let output: Int32
         if method == .rsync {
             guard let tool = plan.rsync else {throw Failure("rsync 不可用")}
@@ -250,7 +257,7 @@ extension Engine {
         var committed = false
         defer {
             var tmp = stat()
-            if !committed && event.partial == nil && fstatat(tempParent,temp,&tmp,AT_SYMLINK_NOFOLLOW) == 0 && Fact(tmp).key == owned {
+            if !committed && event.partial == nil && fstatat(tempParent,temp,&tmp,AT_SYMLINK_NOFOLLOW) == 0 && Fact(tmp).key == owned && tmp.st_nlink == 1 {
                 unlinkat(tempParent,temp,0)
             }
         }
@@ -323,12 +330,19 @@ extension Engine {
         }
         // Exclusive publication is essential even if the destination was absent at preflight.
         if let conflict = item.conflict, replace {
-            event.backup = try publishReplacement(conflict,to:to,path:path,name:name,temp:temp,tempParent:tempParent,gate:gate) {
+            let backup = try publishReplacement(conflict,to:to,path:path,name:name,temp:temp,tempParent:tempParent,gate:gate,prepare:{ proposed in
+                var intent = event
+                intent.pendingBackup = proposed
+                try store?.save(intent,plan.id,e.dst)
+                event = intent
+            }) {
                 try checkParent(to,parent,path)
                 guard unchanged() else {throw Failure("来源已变化")}
                 guard fstatat(tempParent,temp,&s,AT_SYMLINK_NOFOLLOW) == 0, Fact(s).key == owned,
                       s.st_size == stamp.bytes, s.st_nlink == 1 else {throw Failure("目标已变化")}
             }
+            event.backup = backup
+            event.pendingBackup = nil
         } else if renameatx_np(tempParent,temp,to,name,UInt32(RENAME_EXCL)) != 0 {
             let code = errno
             guard Self.canPublishExclusively(code,network:(plan.networkDestination ?? plan.network) == true) else {
@@ -440,12 +454,24 @@ extension Engine {
             try log.save(summary)
         }
         do {
-            let result = try transfer(plan,gate:gate,store:log,update:update)
+            var result = try transfer(plan,gate:gate,store:log,update:update)
             summary.status = Task.isCancelled ? "已取消" : result.failed > 0 ? "复制有错误" : plan.recovery ? "补传完成" : "复制完成"
+            if summary.status == "补传完成", let log {
+                if let review = try? reviewCopy(plan.id,store:log,strict:false) {
+                    result.remaining = review.plan.items.filter {
+                        !$0.skipped && !["目录","大小相同，未校验"].contains(review.states[$0.entry.dst.path] ?? "")
+                    }.count
+                    if result.remaining > 0 {summary.status = "部分补传"}
+                } else {summary.status = Task.isCancelled ? "已取消" : "补传待核验"}
+                result.recoveryStatus = summary.status
+            }
             summary.retries += result.retries
             summary.verified = result.verified
             summary.detail = result.notes.first ?? ""
-            try log?.save(summary)
+            do {try log?.save(summary)} catch {
+                result.failed += 1
+                result.notes.insert(ui("复制历史读写失败"),at:0)
+            }
             return result
         } catch {
             summary.detail = error.localizedDescription
@@ -466,6 +492,13 @@ extension Engine {
             let e = item.entry
             if item.skipped {continue}
             var event = events[e.dst.path] ?? TransferEvent()
+            event.residue = nil
+            defer {
+                if let residue = event.residue {
+                    state.failed += 1
+                    state.notes.insert(ui("请检查 rsync 暂存目录")+" · "+residue,at:0)
+                }
+            }
             let previous = event.partial?.length ?? 0
             state.file = e.src.lastPathComponent
             state.method = item.method?.rawValue ?? item.status
@@ -499,7 +532,10 @@ extension Engine {
                     state.logical += stamp.bytes
                     if item.method != .clone {state.transferred += stamp.bytes - previous}
                     if event.hash != nil {state.verified += 1}
-                    if let backup = event.backup {state.backups.append(backup)}
+                    if let backup = event.backup {
+                        state.backups.append(backup)
+                        state.backupTargets.append(e.dst.path)
+                    }
                 }
                 event.completed = true
                 event.failure = nil
@@ -510,7 +546,11 @@ extension Engine {
                 event.failure = error.localizedDescription
                 state.note(e.dst.path + " · " + ui.message(error.localizedDescription))
             }
-            try store?.save(event,plan.id,e.dst)
+            do {try store?.save(event,plan.id,e.dst)} catch {
+                state.failed += 1
+                state.notes.insert(ui("复制历史读写失败"),at:0)
+                break
+            }
         }
         return state
     }

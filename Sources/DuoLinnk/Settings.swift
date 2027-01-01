@@ -203,7 +203,7 @@ struct PreferencesView:View {
                 Text("macOS · v"+version).foregroundStyle(.secondary)
             }
             Spacer()
-            Link("隐私说明 ↗",destination:URL(string:"https://github.com/7s8x/DuoLinnk/blob/main/PRIVACY.md")!)
+            Link("隐私说明 ↗",destination:Bundle.main.url(forResource:"PRIVACY",withExtension:"md") ?? URL(string:"https://github.com/7s8x/DuoLinnk/blob/main/PRIVACY.md")!)
             Link("GitHub ↗",destination:URL(string:"https://github.com/7s8x/DuoLinnk")!)
         }
         Section {
