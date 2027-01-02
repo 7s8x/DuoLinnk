@@ -1,0 +1,377 @@
+<UserControl x:Class="DuoLinnk.Views.LinkPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:DuoLinnk.Controls"
+             AllowDrop="True" Drop="Page_Drop" DragOver="Page_DragOver" Background="Transparent">
+    <Grid>
+        <!-- ───────────── 新建硬链接 ───────────── -->
+        <Grid x:Name="DraftView">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <!-- 来源 / 目标目录 -->
+            <Border Grid.Row="0" Style="{StaticResource Card}">
+                <StackPanel>
+                    <Grid Height="66" Margin="16,0" AllowDrop="True" Drop="SourceRow_Drop" DragOver="Page_DragOver">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="84"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="来源" FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center"/>
+                        <Grid Grid.Column="1">
+                            <StackPanel x:Name="SourceFilled" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Border x:Name="SourceTile" Width="40" Height="40" CornerRadius="10" Background="{StaticResource AccentSoftBrush}">
+                                    <TextBlock x:Name="SourceGlyph" FontFamily="{StaticResource IconFont}" FontSize="18" Foreground="{StaticResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" Text="&#xE8B7;"/>
+                                </Border>
+                                <StackPanel Margin="12,0,0,0" VerticalAlignment="Center" MaxWidth="330">
+                                    <TextBlock x:Name="SourceName" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock x:Name="SourcePath" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
+                                </StackPanel>
+                                <Button x:Name="BtnSourceReveal" Style="{StaticResource IconButton}" Content="&#xE8A7;" FontSize="13" Margin="10,0,0,0" ToolTip="在资源管理器中显示" Click="BtnSourceReveal_Click"/>
+                                <Button x:Name="BtnSourceRemove" Style="{StaticResource IconButton}" Content="&#xE711;" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" ToolTip="移除来源" Click="BtnSourceRemove_Click"/>
+                            </StackPanel>
+                            <TextBlock x:Name="SourceEmpty" Text="拖入文件或文件夹，或点击添加" Foreground="{StaticResource TextSecondaryBrush}" FontSize="13" VerticalAlignment="Center"/>
+                        </Grid>
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button x:Name="BtnSourceManage" Style="{StaticResource PillButton}" Content="共 1 项" Visibility="Collapsed" Margin="0,0,8,0" Click="BtnSourceManage_Click"/>
+                            <Button x:Name="BtnAddSource" Style="{StaticResource PillButton}" Click="BtnAddSource_Click">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="&#xE710;" FontFamily="{StaticResource IconFont}" FontSize="11" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                    <TextBlock Text="添加来源" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
+                    </Grid>
+                    <Border Height="1" Background="{StaticResource DividerBrush}" Margin="16,0"/>
+                    <Grid Height="66" Margin="16,0" AllowDrop="True" Drop="DestRow_Drop" DragOver="Page_DragOver">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="84"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="目标目录" FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center"/>
+                        <Grid Grid.Column="1">
+                            <StackPanel x:Name="DestFilled" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Border x:Name="DestTile" Width="40" Height="40" CornerRadius="10" Background="{StaticResource AccentSoftBrush}">
+                                    <TextBlock FontFamily="{StaticResource IconFont}" FontSize="18" Foreground="{StaticResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" Text="&#xE8B7;"/>
+                                </Border>
+                                <StackPanel Margin="12,0,0,0" VerticalAlignment="Center" MaxWidth="360">
+                                    <TextBlock x:Name="DestName" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock x:Name="DestPath" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
+                                </StackPanel>
+                                <Button x:Name="BtnDestReveal" Style="{StaticResource IconButton}" Content="&#xE8A7;" FontSize="13" Margin="10,0,0,0" ToolTip="在资源管理器中显示" Click="BtnDestReveal_Click"/>
+                            </StackPanel>
+                            <TextBlock x:Name="DestEmpty" Text="拖入目标父目录" Foreground="{StaticResource TextSecondaryBrush}" FontSize="13" VerticalAlignment="Center"/>
+                        </Grid>
+                        <Button x:Name="BtnPickDest" Grid.Column="2" Style="{StaticResource PillButton}" Content="选择目录…" VerticalAlignment="Center" Click="BtnPickDest_Click"/>
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <!-- 状态行 -->
+            <Grid Grid.Row="1" Margin="2,11,2,11">
+                <StackPanel x:Name="StorageStatus" Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock x:Name="StatusVolume" Style="{StaticResource Body}" Foreground="{StaticResource GoodBrush}" Margin="0,0,14,0"/>
+                    <TextBlock x:Name="StatusLink" Style="{StaticResource Body}" Foreground="{StaticResource GoodBrush}" Margin="0,0,14,0"/>
+                    <TextBlock x:Name="StatusWrite" Style="{StaticResource Body}" Foreground="{StaticResource GoodBrush}"/>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                    <Button x:Name="BtnLinkAdvanced" Style="{StaticResource LinkButton}" Click="BtnLinkAdvanced_Click">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="&#xE9E9;" FontFamily="{StaticResource IconFont}" FontSize="12" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                            <TextBlock Text="高级选项" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="BtnRefreshPreflight" Style="{StaticResource LinkButton}" Click="BtnRefreshPreflight_Click" Margin="6,0,0,0">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="&#xE72C;" FontFamily="{StaticResource IconFont}" FontSize="12" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                            <TextBlock Text="重新预检" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+                <Popup x:Name="AdvPopup" PlacementTarget="{Binding ElementName=BtnLinkAdvanced}" Placement="Bottom" StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade" HorizontalOffset="-150" VerticalOffset="4">
+                    <Border Style="{StaticResource PopoverCard}" Width="300" Margin="10">
+                        <StackPanel>
+                            <TextBlock Text="仅本次任务" FontWeight="SemiBold" Margin="0,0,0,12"/>
+                            <CheckBox x:Name="ChkSkipHidden" Style="{StaticResource SwitchToggle}" Content="跳过目录中的隐藏文件及文件夹" Margin="0,0,0,10" Click="AdvOption_Changed"/>
+                            <CheckBox x:Name="ChkStrictConflict" Style="{StaticResource SwitchToggle}" Content="遇到未处理冲突时禁止创建" Click="AdvOption_Changed"/>
+                            <TextBlock Text="保留目录结构与空目录" Style="{StaticResource Caption}" Margin="0,12,0,0"/>
+                        </StackPanel>
+                    </Border>
+                </Popup>
+            </Grid>
+
+            <!-- 预览 / 空状态 -->
+            <Grid Grid.Row="2">
+                <Grid x:Name="EmptyPreview">
+                    <Rectangle RadiusX="16" RadiusY="16" Fill="#F0F6FD" Stroke="#8FB8E8" StrokeThickness="1" StrokeDashArray="4 3"/>
+                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                        <TextBlock Text="&#xE71B;" FontFamily="{StaticResource IconFont}" FontSize="42" Foreground="{StaticResource AccentBrush}" HorizontalAlignment="Center"/>
+                        <TextBlock Text="创建预览" FontSize="19" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,14,0,5"/>
+                        <TextBlock Text="选择来源和目标后自动预检" Foreground="{StaticResource TextSecondaryBrush}" FontSize="14" HorizontalAlignment="Center"/>
+                    </StackPanel>
+                </Grid>
+
+                <Grid x:Name="PreviewArea" Visibility="Collapsed">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <Grid Grid.Row="0" Margin="2,0,2,10">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="创建预览" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                            <Border Width="1" Height="15" Background="{StaticResource DividerBrush}" Margin="12,0"/>
+                            <TextBlock Text="最终位置" Foreground="{StaticResource TextSecondaryBrush}" FontSize="13" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                            <TextBlock Text="&#xE8B7;" FontFamily="{StaticResource IconFont}" FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                            <TextBlock x:Name="PreviewFinalPath" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="520"/>
+                        </StackPanel>
+                    </Grid>
+
+                    <Border Grid.Row="1" Style="{StaticResource Card}">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+
+                            <!-- 指标 -->
+                            <Grid Grid.Row="0" Height="66" Margin="4,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="1"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="1"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="1"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0">
+                                    <TextBlock Text="&#xE7C3;" FontFamily="{StaticResource IconFont}" FontSize="16" Foreground="{StaticResource AccentBrush}" VerticalAlignment="Center"/>
+                                    <StackPanel Margin="10,0,0,0">
+                                        <TextBlock x:Name="StatTotal" FontSize="18" FontWeight="Bold" Text="0"/>
+                                        <TextBlock Text="文件总数" Style="{StaticResource Caption}"/>
+                                    </StackPanel>
+                                </StackPanel>
+                                <Border Grid.Column="1" Background="{StaticResource DividerBrush}" Margin="0,18"/>
+                                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0">
+                                    <TextBlock Text="&#xE710;" FontFamily="{StaticResource IconFont}" FontSize="16" Foreground="{StaticResource PurpleBrush}" VerticalAlignment="Center"/>
+                                    <StackPanel Margin="10,0,0,0">
+                                        <TextBlock x:Name="StatPending" FontSize="18" FontWeight="Bold" Text="0"/>
+                                        <TextBlock Text="待创建" Style="{StaticResource Caption}"/>
+                                    </StackPanel>
+                                </StackPanel>
+                                <Border Grid.Column="3" Background="{StaticResource DividerBrush}" Margin="0,18"/>
+                                <StackPanel Grid.Column="4" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0">
+                                    <TextBlock Text="&#xE71B;" FontFamily="{StaticResource IconFont}" FontSize="16" Foreground="{StaticResource GoodBrush}" VerticalAlignment="Center"/>
+                                    <StackPanel Margin="10,0,0,0">
+                                        <TextBlock x:Name="StatLinked" FontSize="18" FontWeight="Bold" Text="0"/>
+                                        <TextBlock Text="已关联" Style="{StaticResource Caption}"/>
+                                    </StackPanel>
+                                </StackPanel>
+                                <Border Grid.Column="5" Background="{StaticResource DividerBrush}" Margin="0,18"/>
+                                <StackPanel Grid.Column="6" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0">
+                                    <TextBlock Text="&#xEDA2;" FontFamily="{StaticResource IconFont}" FontSize="16" Foreground="{StaticResource TealBrush}" VerticalAlignment="Center"/>
+                                    <StackPanel Margin="10,0,0,0">
+                                        <TextBlock x:Name="StatSaved" FontSize="18" FontWeight="Bold" Text="0 B"/>
+                                        <TextBlock Text="预计避免复制" Style="{StaticResource Caption}"/>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Grid>
+                            <Border Grid.Row="1" Height="1" Background="{StaticResource DividerBrush}"/>
+
+                            <!-- 筛选 -->
+                            <Grid Grid.Row="2" Margin="14,10,14,10">
+                                <controls:Segmented x:Name="LinkFilterSegment" Width="330" HorizontalAlignment="Left"/>
+                                <controls:SearchBox x:Name="LinkSearch" Width="196" HorizontalAlignment="Right"/>
+                            </Grid>
+                            <Border Grid.Row="3" Height="1" Background="{StaticResource DividerBrush}"/>
+
+                            <!-- 列头 -->
+                            <Grid Grid.Row="3" Height="29" Background="#F7F8FA" Margin="0,1,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="95"/>
+                                    <ColumnDefinition Width="140"/>
+                                    <ColumnDefinition Width="46"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="文件名称" Style="{StaticResource Caption}" VerticalAlignment="Center" Margin="36,0,0,0"/>
+                                <TextBlock Grid.Column="1" Text="大小" Style="{StaticResource Caption}" VerticalAlignment="Center"/>
+                                <TextBlock Grid.Column="2" Text="预检结果" Style="{StaticResource Caption}" VerticalAlignment="Center"/>
+                                <TextBlock Grid.Column="3" Text="定位" Style="{StaticResource Caption}" VerticalAlignment="Center"/>
+                            </Grid>
+                            <Border Grid.Row="4" BorderBrush="{StaticResource DividerBrush}" BorderThickness="0,1,0,0">
+                                <ListBox x:Name="LinkList" Style="{StaticResource MacList}">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid Height="34" Margin="{Binding Indent}">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="20"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="95"/>
+                                                    <ColumnDefinition Width="140"/>
+                                                    <ColumnDefinition Width="46"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Grid.Column="0" Text="{Binding Chevron}" FontFamily="{StaticResource IconFont}" FontSize="9"
+                                                           Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center"
+                                                           Visibility="{Binding ChevronVisibility}" Cursor="Hand" MouseLeftButtonDown="RowChevron_Click" Tag="{Binding}"/>
+                                                <TextBlock Grid.Column="1" Text="{Binding Icon}" FontFamily="{StaticResource IconFont}" FontSize="14"
+                                                           Foreground="{StaticResource AccentBrush}" VerticalAlignment="Center" Margin="0,0,9,0"/>
+                                                <TextBlock Grid.Column="2" Text="{Binding Name}" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding Tooltip}"/>
+                                                <TextBlock Grid.Column="3" Text="{Binding SizeText}" FontSize="13" VerticalAlignment="Center"/>
+                                                <TextBlock Grid.Column="4" Text="{Binding StatusText}" FontSize="13" FontWeight="SemiBold" Foreground="{Binding StatusBrush}"
+                                                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding Tooltip}"/>
+                                                <Button Grid.Column="5" Content="&#xE8A7;" Style="{StaticResource IconButton}" FontSize="12" Click="RowReveal_Click" Tag="{Binding}"/>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                            </Border>
+                            <Border Grid.Row="5" BorderBrush="{StaticResource DividerBrush}" BorderThickness="0,1,0,0" Padding="14,9">
+                                <Grid>
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="&#xE946;" FontFamily="{StaticResource IconFont}" FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                        <TextBlock Text="不覆盖已有文件。原地修改内容会影响所有关联路径。" Style="{StaticResource Caption}"/>
+                                    </StackPanel>
+                                    <TextBlock Text="保留目录结构与空目录" Style="{StaticResource Caption}" HorizontalAlignment="Right"/>
+                                </Grid>
+                            </Border>
+                        </Grid>
+                    </Border>
+                </Grid>
+            </Grid>
+
+            <!-- 底部操作 -->
+            <Grid Grid.Row="3" Margin="0,12,0,14">
+                <StackPanel x:Name="LinkFooterNotice" Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="&#xE7BA;" FontFamily="{StaticResource IconFont}" FontSize="13" Foreground="{StaticResource AttentionBrush}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                    <TextBlock x:Name="LinkConflictText" Foreground="{StaticResource AttentionBrush}" FontSize="13" VerticalAlignment="Center"/>
+                    <Button x:Name="BtnHandleConflicts" Style="{StaticResource LinkButton}" Content="处理冲突" Click="BtnHandleConflicts_Click"/>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button x:Name="BtnClearLinks" Style="{StaticResource PillButton}" Content="清空选择" Margin="0,0,8,0" Click="BtnClearLinks_Click"/>
+                    <Button x:Name="BtnCreateLinks" Style="{StaticResource PrimaryButton}" Content="创建硬链接" Click="BtnCreateLinks_Click"/>
+                </StackPanel>
+            </Grid>
+        </Grid>
+
+        <!-- ───────────── 进行中 ───────────── -->
+        <Grid x:Name="TransfersView" Visibility="Collapsed">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+            <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel Margin="0,0,2,8">
+                    <StackPanel x:Name="ActiveSection" Visibility="Collapsed" Margin="0,0,0,14">
+                        <TextBlock x:Name="ActiveTitle" Text="正在创建" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,10"/>
+                        <Border Style="{StaticResource Card}" Padding="20">
+                            <StackPanel>
+                                <Grid>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Border Width="40" Height="40" CornerRadius="10" Background="{StaticResource AccentSoftBrush}">
+                                            <TextBlock Text="&#xE8B7;" FontFamily="{StaticResource IconFont}" FontSize="18" Foreground="{StaticResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        </Border>
+                                        <StackPanel Margin="12,0,0,0" VerticalAlignment="Center" MaxWidth="380">
+                                            <TextBlock x:Name="ActiveName" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock x:Name="ActiveSub" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                        <Button x:Name="BtnPauseLinks" Style="{StaticResource PillButton}" Content="暂停" Margin="0,0,8,0" Click="BtnPauseLinks_Click"/>
+                                        <Button x:Name="BtnCancelLinks" Style="{StaticResource PillButton}" Content="取消" Click="BtnCancelLinks_Click"/>
+                                    </StackPanel>
+                                </Grid>
+                                <Grid Margin="0,18,0,0">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock Text="&#xE7C3;" FontFamily="{StaticResource IconFont}" FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                        <TextBlock x:Name="ActiveCurrentFile" FontSize="13" TextTrimming="CharacterEllipsis" MaxWidth="520"/>
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                        <TextBlock Text="清单进度" Style="{StaticResource Caption}" VerticalAlignment="Bottom" Margin="0,0,8,3"/>
+                                        <TextBlock x:Name="ActivePercent" Text="0%" FontSize="24" FontWeight="Bold" Foreground="{StaticResource AccentBrush}"/>
+                                    </StackPanel>
+                                </Grid>
+                                <ProgressBar x:Name="ActiveProgress" Style="{StaticResource MacProgress}" Margin="0,8,0,8" Maximum="1"/>
+                                <Grid>
+                                    <TextBlock x:Name="ActiveCountText" Style="{StaticResource Caption}" FontSize="13"/>
+                                    <TextBlock x:Name="ActiveRemainText" Style="{StaticResource Caption}" FontSize="13" HorizontalAlignment="Right"/>
+                                </Grid>
+                                <Border Height="1" Background="{StaticResource DividerBrush}" Margin="0,16"/>
+                                <Grid Margin="4,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/><ColumnDefinition Width="1"/><ColumnDefinition Width="*"/><ColumnDefinition Width="1"/>
+                                        <ColumnDefinition Width="*"/><ColumnDefinition Width="1"/><ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" Orientation="Horizontal" Margin="8,0">
+                                        <TextBlock Text="&#xE71B;" FontFamily="{StaticResource IconFont}" FontSize="15" Foreground="{StaticResource AccentBrush}" VerticalAlignment="Center"/>
+                                        <StackPanel Margin="9,0,0,0"><TextBlock x:Name="TrMade" FontSize="17" FontWeight="Bold" Text="0"/><TextBlock Text="已创建" Style="{StaticResource Caption}"/></StackPanel>
+                                    </StackPanel>
+                                    <Border Grid.Column="1" Background="{StaticResource DividerBrush}" Margin="0,10"/>
+                                    <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="8,0">
+                                        <TextBlock Text="&#xE823;" FontFamily="{StaticResource IconFont}" FontSize="15" Foreground="{StaticResource PurpleBrush}" VerticalAlignment="Center"/>
+                                        <StackPanel Margin="9,0,0,0"><TextBlock x:Name="TrPending" FontSize="17" FontWeight="Bold" Text="0"/><TextBlock Text="待创建" Style="{StaticResource Caption}"/></StackPanel>
+                                    </StackPanel>
+                                    <Border Grid.Column="3" Background="{StaticResource DividerBrush}" Margin="0,10"/>
+                                    <StackPanel Grid.Column="4" Orientation="Horizontal" Margin="8,0">
+                                        <TextBlock Text="&#xE73E;" FontFamily="{StaticResource IconFont}" FontSize="15" Foreground="{StaticResource GoodBrush}" VerticalAlignment="Center"/>
+                                        <StackPanel Margin="9,0,0,0"><TextBlock x:Name="TrSkipped" FontSize="17" FontWeight="Bold" Text="0"/><TextBlock Text="已跳过" Style="{StaticResource Caption}"/></StackPanel>
+                                    </StackPanel>
+                                    <Border Grid.Column="5" Background="{StaticResource DividerBrush}" Margin="0,10"/>
+                                    <StackPanel Grid.Column="6" Orientation="Horizontal" Margin="8,0">
+                                        <TextBlock Text="&#xE7BA;" FontFamily="{StaticResource IconFont}" FontSize="15" Foreground="{StaticResource AttentionBrush}" VerticalAlignment="Center"/>
+                                        <StackPanel Margin="9,0,0,0"><TextBlock x:Name="TrFailed" FontSize="17" FontWeight="Bold" Text="0"/><TextBlock Text="创建失败" Style="{StaticResource Caption}"/></StackPanel>
+                                    </StackPanel>
+                                </Grid>
+                                <Border Height="1" Background="{StaticResource DividerBrush}" Margin="0,16,0,12"/>
+                                <Grid Margin="0,0,0,8">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="创建速度" FontWeight="SemiBold" FontSize="13"/>
+                                        <TextBlock x:Name="LinkSpeedText" Text="—" Foreground="{StaticResource AccentBrush}" FontSize="13" Margin="10,0,0,0"/>
+                                    </StackPanel>
+                                    <TextBlock Text="最近 60 秒" Style="{StaticResource Caption}" HorizontalAlignment="Right"/>
+                                </Grid>
+                                <Border Background="#F2F7FD" CornerRadius="9" Height="90">
+                                    <controls:RateGraph x:Name="LinkGraph"/>
+                                </Border>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                    <TextBlock x:Name="QueueHeader" Text="等待中" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,10" Visibility="Collapsed"/>
+                    <StackPanel x:Name="QueueSection" Margin="0,0,0,4"/>
+                    <TextBlock x:Name="ResultsHeader" Text="本次结果" FontSize="15" FontWeight="SemiBold" Margin="0,6,0,10" Visibility="Collapsed"/>
+                    <StackPanel x:Name="ResultsSection"/>
+                </StackPanel>
+            </ScrollViewer>
+            <Grid x:Name="EmptyTransfers" Grid.Row="0" Visibility="Collapsed">
+                <Rectangle RadiusX="16" RadiusY="16" Fill="#F0F6FD" Stroke="#8FB8E8" StrokeThickness="1" StrokeDashArray="4 3"/>
+                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                    <TextBlock Text="&#xE71B;" FontFamily="{StaticResource IconFont}" FontSize="42" Foreground="{StaticResource AccentBrush}" HorizontalAlignment="Center"/>
+                    <TextBlock Text="暂无硬链接任务" FontSize="19" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,14,0,5"/>
+                    <TextBlock Text="创建任务后可在这里查看进度" Foreground="{StaticResource TextSecondaryBrush}" FontSize="14" HorizontalAlignment="Center"/>
+                </StackPanel>
+            </Grid>
+            <Grid Grid.Row="1" Margin="0,10,0,14">
+                <Button x:Name="BtnViewLinkHistory" Style="{StaticResource LinkButton}" Content="查看硬链接历史" HorizontalAlignment="Left" Click="BtnViewLinkHistory_Click"/>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button x:Name="BtnPauseAll" Style="{StaticResource PillButton}" Content="全部暂停" Margin="0,0,8,0" Click="BtnPauseAll_Click"/>
+                    <Button x:Name="BtnNewLinks" Style="{StaticResource PrimaryButton}" Click="BtnNewLinks_Click">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="&#xE710;" FontFamily="{StaticResource IconFont}" FontSize="11" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                            <TextBlock Text="新建硬链接" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+            </Grid>
+        </Grid>
+    </Grid>
+</UserControl>
