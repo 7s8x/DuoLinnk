@@ -251,6 +251,39 @@ try
         "替换安全：等长修改未产生备份文件");
     Check(!Directory.EnumerateDirectories(modDstDir, "DuoLinnk-stage-*").Any(), "替换安全：等长修改后无残留暂存目录");
 
+    // 暂存期间目标被修改（等长改写内容）：提交前最后一次完整复核必须识别并停止。
+    // 用 Gate 暂停 robocopy 制造暂存窗口：替换进入暂存阶段后暂停，改写目标，再恢复执行。
+    var midSrcDir = Path.Combine(root, "repl-mid-src");
+    var midDstDir = Path.Combine(root, "repl-mid-dst");
+    var midDstFile = Path.Combine(midDstDir, "repl-mid-src", "big.bin");
+    Directory.CreateDirectory(midSrcDir);
+    Directory.CreateDirectory(Path.GetDirectoryName(midDstFile)!);
+    Write(@"repl-mid-src\big.bin", 64_000_000);
+    File.WriteAllText(midDstFile, new string('A', 64_000_000));
+    File.SetLastWriteTimeUtc(midDstFile, DateTime.UtcNow - TimeSpan.FromSeconds(30));   // 拉开修改时间，避免「疑似相同」
+    var midPlan = copy.Plan(new List<SourceRef> { new() { Url = midSrcDir } }, midDstDir, new CopyOptions());
+    midPlan.SelectReplacements(new HashSet<string> { midDstFile });
+    var midStarted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+    var midGate = new Gate();
+    var midRecord = new CopyRecord { Title = midPlan.Title, Dest = midDstDir, Total = midPlan.Count, Writes = midPlan.Size };
+    var midTask = Task.Run(() => copy.Copy(midPlan, midGate, midRecord, p =>
+    {
+        if (p.File == "big.bin") midStarted.TrySetResult(true);
+    }, CancellationToken.None));
+    Check(midStarted.Task.Wait(30000), "替换安全：暂存窗口用例已进入替换阶段");
+    midGate.SetPaused(true);                                   // 立即暂停：robocopy 被挂起，或在提交前检查点等待
+    File.WriteAllText(midDstFile, new string('Z', 64_000_000)); // 等长改写目标内容
+    midGate.SetPaused(false);                                  // 恢复，让暂存完成并走到提交前复核
+    var midResult = midTask.Result;
+    Check(File.ReadAllText(midDstFile) == new string('Z', 64_000_000),
+        "替换安全：暂存期间被修改的目标未被覆盖");
+    Check(midResult.Status == "复制有错误" && midResult.Progress.Failed >= 1,
+        $"替换安全：暂存期间修改被识别 -> {midResult.Status} / {midResult.Progress.Failed}");
+    Check(midResult.Progress.Backups.Count == 0 && !Directory.GetFiles(midDstDir, "DuoLinnk-*.backup", SearchOption.AllDirectories).Any(),
+        "替换安全：暂存期间修改未产生备份文件");
+    Check(!Directory.EnumerateDirectories(midDstDir, "DuoLinnk-stage-*", SearchOption.AllDirectories).Any(),
+        "替换安全：暂存期间修改后无残留暂存目录");
+
     // 批量替换 100 个文件：全部成功且无残留暂存空目录。
     var bulkSrcDir = Path.Combine(root, "repl-bulk-src");
     var bulkDstDir = Path.Combine(root, "repl-bulk-dst");
@@ -272,6 +305,89 @@ try
     Check(!Directory.EnumerateDirectories(bulkDstDir, "DuoLinnk-stage-*", SearchOption.AllDirectories).Any(),
         "批量替换：无残留暂存目录");
     Check(File.ReadAllText(Path.Combine(bulkDstDir, "repl-bulk-src", "f0.txt")) == "new-0", "批量替换：内容已更新");
+
+    // 预检时存在的目标目录被同卷其他目录替换：停止受影响分支，其余项目继续。
+    var swapSrcDir = Path.Combine(root, "repl-swap-src");
+    var swapDstDir = Path.Combine(root, "repl-swap-dst");
+    Directory.CreateDirectory(Path.Combine(swapSrcDir, "gone"));
+    Directory.CreateDirectory(Path.Combine(swapSrcDir, "kept"));
+    File.WriteAllText(Path.Combine(swapSrcDir, "gone", "g.txt"), "gone-new");
+    File.WriteAllText(Path.Combine(swapSrcDir, "kept", "k.txt"), "kept-new");
+    Directory.CreateDirectory(Path.Combine(swapDstDir, "repl-swap-src", "gone"));   // 目标侧目录预检时已存在（空）
+    Directory.CreateDirectory(Path.Combine(swapDstDir, "repl-swap-src", "kept"));
+    var swapPlan = copy.Plan(new List<SourceRef> { new() { Url = swapSrcDir } }, swapDstDir, new CopyOptions());
+    var swapGoneDst = Path.Combine(swapDstDir, "repl-swap-src", "gone");
+    Directory.Delete(swapGoneDst);                       // 预检后删除并重建同名目录 → 身份键变化
+    Directory.CreateDirectory(swapGoneDst);
+    var swapRecord = new CopyRecord { Title = swapPlan.Title, Dest = swapDstDir, Total = swapPlan.Count, Writes = swapPlan.Size };
+    var swapResult = copy.Copy(swapPlan, new Gate(), swapRecord, _ => { }, CancellationToken.None);
+    Check(!File.Exists(Path.Combine(swapGoneDst, "g.txt")), "目录身份：被替换目录中的文件未写入");
+    Check(File.Exists(Path.Combine(swapDstDir, "repl-swap-src", "kept", "k.txt")), "目录身份：未受影响的项目继续执行");
+    Check(swapRecord.Notes.Any(n => n.Contains("已被替换")), "目录身份：备注说明目录已被替换");
+    Check(swapResult.Status == "复制有错误" && swapResult.Progress.Failed >= 1,
+        $"目录身份：被替换目录计为失败 -> {swapResult.Status} / {swapResult.Progress.Failed}");
+
+    // 预检时不存在的目录在执行前出现：不使用后来出现的目录。
+    var appearSrcDir = Path.Combine(root, "repl-appear-src");
+    var appearDstDir = Path.Combine(root, "repl-appear-dst");
+    Directory.CreateDirectory(appearSrcDir);
+    File.WriteAllText(Path.Combine(appearSrcDir, "f.txt"), "appear-new");
+    Directory.CreateDirectory(appearDstDir);
+    var appearPlan = copy.Plan(new List<SourceRef> { new() { Url = appearSrcDir } }, appearDstDir, new CopyOptions());
+    Directory.CreateDirectory(Path.Combine(appearDstDir, "repl-appear-src"));   // 执行前外部出现
+    var appearRecord = new CopyRecord { Title = appearPlan.Title, Dest = appearDstDir, Total = appearPlan.Count, Writes = appearPlan.Size };
+    var appearResult = copy.Copy(appearPlan, new Gate(), appearRecord, _ => { }, CancellationToken.None);
+    Check(!File.Exists(Path.Combine(appearDstDir, "repl-appear-src", "f.txt")), "目录身份：预检后出现的目录未被使用");
+    Check(appearRecord.Notes.Any(n => n.Contains("预检后新出现")), "目录身份：备注说明目录是预检后新出现的");
+    Check(appearResult.Status == "复制有错误" && appearResult.Progress.Failed >= 1,
+        $"目录身份：使用新出现目录的任务计为失败 -> {appearResult.Status} / {appearResult.Progress.Failed}");
+
+    // 提交阶段失败（测试钩子注入）：备份已落地，恢复记录必须保留，不完整的运行状态不得覆盖它。
+    var hookSrcDir = Path.Combine(root, "repl-hook-src");
+    var hookDstDir = Path.Combine(root, "repl-hook-dst");
+    var hookDstFile = Path.Combine(hookDstDir, "repl-hook-src", "h.txt");
+    Directory.CreateDirectory(hookSrcDir);
+    Directory.CreateDirectory(Path.GetDirectoryName(hookDstFile)!);
+    File.WriteAllText(Path.Combine(hookSrcDir, "h.txt"), "hook-new");
+    File.WriteAllText(hookDstFile, "hook-old");
+    File.SetLastWriteTimeUtc(hookDstFile, DateTime.UtcNow - TimeSpan.FromSeconds(30));   // 避免被分类为「疑似相同」
+    var hookPlan = copy.Plan(new List<SourceRef> { new() { Url = hookSrcDir } }, hookDstDir, new CopyOptions());
+    hookPlan.SelectReplacements(new HashSet<string> { hookDstFile });
+    CopyEngine.TestAfterBackup = (_, _) => { CopyEngine.TestAfterBackup = null; throw new Failure("注入的提交阶段失败"); };
+    var hookRecord = new CopyRecord { Title = hookPlan.Title, Dest = hookDstDir, Total = hookPlan.Count, Writes = hookPlan.Size };
+    CopyResult hookResult;
+    try { hookResult = copy.Copy(hookPlan, new Gate(), hookRecord, _ => { }, CancellationToken.None); }
+    finally { CopyEngine.TestAfterBackup = null; }
+    Check(hookResult.Status == "需要恢复", $"恢复保护：提交失败标记需要恢复 -> {hookResult.Status}");
+    Check(hookRecord.Backups.Count == 1 && File.Exists(hookRecord.Backups[0]),
+        $"恢复保护：恢复记录保留备份 -> {hookRecord.Backups.Count}");
+    Check(File.ReadAllText(hookRecord.Backups[0]) == "hook-old", "恢复保护：备份中是未修改的原件");
+    Check(!File.Exists(hookDstFile), "恢复保护：目标位置等待恢复，未被其他内容占用");
+    Check(hookResult.Progress.Backups.Count == 1, $"恢复保护：运行状态与恢复记录一致 -> {hookResult.Progress.Backups.Count}");
+    Check(!Directory.EnumerateDirectories(hookDstDir, "DuoLinnk-stage-*", SearchOption.AllDirectories).Any(),
+        "恢复保护：失败后无残留暂存目录");
+
+    // 来源被锁定导致替换暂存失败：robocopy 退出码汇入结果，恢复记录完整撤回。
+    var lock2SrcDir = Path.Combine(root, "repl-lock-src");
+    var lock2DstDir = Path.Combine(root, "repl-lock-dst");
+    Directory.CreateDirectory(lock2SrcDir);
+    Directory.CreateDirectory(Path.Combine(lock2DstDir, "repl-lock-src"));
+    File.WriteAllText(Path.Combine(lock2SrcDir, "r.txt"), "lock-new");
+    var lock2DstFile = Path.Combine(lock2DstDir, "repl-lock-src", "r.txt");
+    File.WriteAllText(lock2DstFile, "lock-old");
+    File.SetLastWriteTimeUtc(lock2DstFile, DateTime.UtcNow - TimeSpan.FromSeconds(30));   // 避免被分类为「疑似相同」
+    var lock2Plan = copy.Plan(new List<SourceRef> { new() { Url = lock2SrcDir } }, lock2DstDir, new CopyOptions());
+    lock2Plan.SelectReplacements(new HashSet<string> { lock2DstFile });
+    var lock2Record = new CopyRecord { Title = lock2Plan.Title, Dest = lock2DstDir, Total = lock2Plan.Count, Writes = lock2Plan.Size };
+    using (new FileStream(Path.Combine(lock2SrcDir, "r.txt"), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+    {
+        var lock2Result = copy.Copy(lock2Plan, new Gate(), lock2Record, _ => { }, CancellationToken.None);
+        Check(lock2Result.ExitCode >= 8, $"恢复保护：替换阶段退出码汇入结果 -> {lock2Result.ExitCode}");
+        Check(lock2Result.Status == "复制有错误" && lock2Result.Progress.Failed >= 1,
+            $"恢复保护：暂存失败计为复制有错误 -> {lock2Result.Status}");
+        Check(lock2Record.Backups.Count == 0 && File.ReadAllText(lock2DstFile) == "lock-old",
+            $"恢复保护：暂存失败后恢复记录撤回，目标原样 -> {lock2Record.Backups.Count}");
+    }
 
     // 来源被独占锁定：robocopy 退出码 ≥ 8 必须反映到最终状态，不得显示复制完成。
     var lockSrcDir = Path.Combine(root, "lock-src");

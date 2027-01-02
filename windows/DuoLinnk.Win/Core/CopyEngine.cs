@@ -246,11 +246,20 @@ public sealed class CopyEngine
         var state = new CopyProgress();
         var result = new CopyResult { Progress = state };
 
+        // 预检时已存在的目标目录身份（前缀目录与遍历到的子目录都记录过），执行前逐一定期复核。
+        var precheckKeys = new Dictionary<string, Key>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in plan.Items)
+            if (item.Dir && item.TargetKey != null)
+                precheckKeys[item.Dst] = item.TargetKey;
+
+        // 本次执行中由任务创建的目录；预检后新出现且不是任务创建的目录一律不使用。
+        var createdDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
         // 目录创建运行：保持预检顺序（父目录在前），只建目录不复制内容。
         var dirRuns = new List<Run>();
         foreach (var item in plan.Items)
         {
-            if (item.Dir && item.Status == "目录" && !Fs.IsDir(item.Dst))
+            if (item.Dir && item.Status == "目录")
                 dirRuns.Add(new Run { SrcDir = item.Src, DstDir = item.Dst });
         }
 
@@ -270,8 +279,19 @@ public sealed class CopyEngine
                 state.Note(run.DstDir + " · 来源目录已变化，未创建");
                 continue;
             }
-            if (TargetDirOk(Fs.Parent(run.DstDir), plan, state, "创建目录") == null) continue;
-            try { Directory.CreateDirectory(run.DstDir); }
+            if (Fs.IsDir(run.DstDir))
+            {
+                if (createdDirs.Contains(Fs.Norm(run.DstDir))) continue;   // 本任务早先步骤创建的中间目录
+                // 预检时不存在、执行前已出现：按统一身份规则给出原因并停止该分支。
+                TargetDirOk(run.DstDir, plan, state, "创建目录", precheckKeys, createdDirs);
+                continue;
+            }
+            if (TargetDirOk(Fs.Parent(run.DstDir), plan, state, "创建目录", precheckKeys, createdDirs) == null) continue;
+            try
+            {
+                Directory.CreateDirectory(run.DstDir);
+                MarkCreated(run.DstDir, plan.Dest, createdDirs);
+            }
             catch (Exception ex) { state.Note(run.DstDir + " · 目录创建失败 · " + ex.Message); }
             Report();
         }
@@ -338,17 +358,9 @@ public sealed class CopyEngine
                 state.File = Fs.Leaf(run.SrcDir) + " → " + Fs.Leaf(run.DstDir);
                 Report();
 
-                // 目标目录身份复核：目录必须存在、不是重解析点、仍在目标卷上；
-                // 预检时已存在的目录还要与预检身份一致，防止排队期间被替换到其他位置。
-                var dstDirFact = TargetDirOk(run.DstDir, plan, state, "复制");
-                if (dstDirFact == null) continue;
-                var dirItem = plan.Items.FirstOrDefault(i =>
-                    i.Dir && string.Equals(i.Dst, run.DstDir, StringComparison.OrdinalIgnoreCase));
-                if (dirItem?.TargetKey != null && dstDirFact.Key != dirItem.TargetKey)
-                {
-                    state.Note(run.DstDir + " · 目标目录已被替换，已停止复制");
-                    continue;
-                }
+                // 目标目录身份复核（与创建目录、安全替换共用同一公共方法）：存在、不是重解析点、
+                // 仍在目标卷；预检时已存在的目录身份一致；预检后新出现且非任务创建的目录不使用。
+                if (TargetDirOk(run.DstDir, plan, state, "复制", precheckKeys, createdDirs) == null) continue;
 
                 var logPath = Path.Combine(Path.GetTempPath(), "duolinnk-robocopy-" + Guid.NewGuid().ToString("N") + ".log");
                 // 执行前复核每个文件的来源身份与大小，严格遵循预检范围。
@@ -428,138 +440,171 @@ public sealed class CopyEngine
                 }
             }
 
-            // 已确认替换的文件：先把恢复信息写入复制记录并落盘，再把新副本写入独立暂存目录，校验通过后原子提交。
-            foreach (var item in replacements)
+        // 备份路径统一登记：运行状态（界面与最终统计）与恢复记录（落盘与历史恢复）保持同步，
+        // 最终统计不再回写恢复记录，避免不完整的状态覆盖已保存的恢复信息。
+        void KeepBackup(string backup, string dst)
+        {
+            if (!state.Backups.Contains(backup))
             {
-                gate.Checkpoint();
-                state.File = Fs.Leaf(item.Src);
-                Report();
-                var backup = "";
-                var stageDir = "";
-                var journaled = false;
-                try
-                {
-                    var srcFact = Fs.FactOf(item.Src);
-                    if (srcFact == null || !srcFact.File || srcFact.Key != item.Key) throw new Failure("来源已变化");
-                    var dstFact = Fs.FactOf(item.Dst);
-                    if (dstFact == null || !dstFact.File || dstFact.Key != item.TargetKey || dstFact.Size != item.TargetSize)
-                        throw new Failure(dstFact == null ? "目标已消失" : "目标已变化");
-                    // 移动原件前完整复核预检时记录的目标身份：大小之外再核对修改时间与严格模式摘要，
-                    // 防止同大小、原地被改的文件被覆盖（误改后仍可从备份恢复，但不应默认替换）。
-                    if (item.TargetMtimeTicks != 0 && dstFact.MtimeTicks != 0 &&
-                        Math.Abs(dstFact.MtimeTicks - item.TargetMtimeTicks) > TimeSpan.TicksPerSecond * 2)
-                        throw new Failure("目标已变化（修改时间与预检不一致）");
-                    if (item.TargetHash != null && Fs.Sha256(item.Dst, token) != item.TargetHash)
-                        throw new Failure("目标已变化（内容与预检不一致）");
-
-                    var dir = Fs.Parent(item.Dst);
-                    var guid = Guid.NewGuid().ToString("N").ToUpperInvariant();
-                    backup = Path.Combine(dir, "DuoLinnk-" + guid + ".backup");
-                    stageDir = Path.Combine(dir, "DuoLinnk-stage-" + guid);
-
-                    // 1) 移动原件之前先把恢复信息写入记录；保存失败立即中止，目标不做任何改动。
-                    record.Backups.Add(backup);
-                    record.BackupTargets.Add(item.Dst);
-                    record.Notes.Insert(0, "准备替换 · " + item.Dst + " · 原件备份名 " + Path.GetFileName(backup));
-                    if (save != null) save(record);
-                    journaled = true;
-
-                    // 2) 新文件先写入独立暂存目录，目标位置不出现半成品。
-                    var logPath = Path.Combine(Path.GetTempPath(), "duolinnk-robocopy-" + Guid.NewGuid().ToString("N") + ".log");
-                    var args = BuildArgs(plan.Options, Fs.Parent(item.Src), stageDir, new[] { Fs.Leaf(item.Src) }, logPath);
-                    var (exit, cancelled) = RunRobocopy(args, gate, token, null);
-                    var tail = LogTail(logPath, 200);
-                    Fs.TryDelete(logPath);
-                    if (cancelled) token.ThrowIfCancellationRequested();
-                    var staged = Path.Combine(stageDir, Fs.Leaf(item.Src));
-                    var stagedFact = Fs.FactOf(staged);
-                    if (exit >= 8 || stagedFact == null || !stagedFact.File || stagedFact.Size != item.Size ||
-                        (item.SourceHash != null && Fs.Sha256(staged, token) != item.SourceHash))
-                        throw new Failure(exit >= 8
-                            ? "robocopy 未能写入" + (tail.Length > 0 ? " · " + tail : "")
-                            : "暂存副本与来源不符，已放弃替换");
-
-                    // 3) 校验通过：备份原件，再原子提交替换。
-                    gate.Checkpoint();
-                    if (!Fs.MoveNoClobber(item.Dst, backup, out var code1)) throw new Failure("无法安全备份，已停止替换 · " + Fs.ErrorText(code1));
-                    var moved = Fs.FactOf(backup);
-                    if (moved == null || moved.Key != item.TargetKey)
-                    {
-                        if (!Fs.Exists(item.Dst)) Fs.MoveNoClobber(backup, item.Dst, out _);
-                        throw new Failure("目标已变化");
-                    }
-                    if (!Fs.MoveNoClobber(staged, item.Dst, out var code2))
-                    {
-                        if (!Fs.Exists(item.Dst) && Fs.MoveNoClobber(backup, item.Dst, out _))
-                        {
-                            record.Backups.Remove(backup);
-                            record.BackupTargets.Remove(item.Dst);
-                            if (save != null) save(record);
-                            throw new Failure("替换中断，已还原 · " + Fs.ErrorText(code2));
-                        }
-                        state.Backups.Add(backup);
-                        state.BackupTargets.Add(item.Dst);
-                        if (save != null) save(record);
-                        throw new Failure("替换中断，原文件保留于 · " + backup);
-                    }
-
-                    // 4) 提交后复核内容与身份。
-                    var written = Fs.FactOf(item.Dst);
-                    var ok = written != null && written.File && written.Size == item.Size &&
-                             (item.SourceHash == null || Fs.Sha256(item.Dst, token) == item.SourceHash);
-                    if (!ok) throw new Failure("写入后的文件与来源不符，原件备份于 · " + backup);
-
-                    state.Backups.Add(backup);
-                    state.BackupTargets.Add(item.Dst);
-                    state.Logical += item.Size;
-                    state.Transferred += item.Size;
-                    record.Notes.Insert(0, "已替换 · " + item.Dst + " · 原件备份 " + Path.GetFileName(backup));
-                    if (save != null) save(record);
-                }
-                catch (OperationCanceledException)
-                {
-                    if (journaled && backup.Length > 0)
-                    {
-                        if (!Fs.Exists(backup) && !Fs.Exists(item.Dst))
-                        {
-                            // 还没有动目标：撤回恢复记录。
-                            record.Backups.Remove(backup);
-                            record.BackupTargets.Remove(item.Dst);
-                            if (save != null) save(record);
-                        }
-                        else if (!Fs.Exists(item.Dst) && Fs.Exists(backup) && Fs.MoveNoClobber(backup, item.Dst, out _))
-                        {
-                            record.Backups.Remove(backup);
-                            record.BackupTargets.Remove(item.Dst);
-                            if (save != null) save(record);
-                        }
-                        else if (Fs.Exists(backup))
-                        {
-                            state.Backups.Add(backup);
-                            state.BackupTargets.Add(item.Dst);
-                            if (save != null) save(record);
-                        }
-                    }
-                    throw;
-                }
-                catch (Exception ex)
-                {
-                    if (journaled && backup.Length > 0 && !Fs.Exists(backup))
-                    {
-                        // 原件备份未落地，撤回恢复记录；备份已存在时保留，供历史记录恢复。
-                        record.Backups.Remove(backup);
-                        record.BackupTargets.Remove(item.Dst);
-                    }
-                    state.Note(item.Dst + " · " + ex.Message);
-                    if (journaled && save != null) save(record);
-                }
-                finally
-                {
-                    // 无论成功、取消或失败，都尝试清理本项的暂存目录；仍有文件时保留并提示。
-                    CleanupStage(stageDir, item.Dst, state);
-                }
-                Report();
+                state.Backups.Add(backup);
+                state.BackupTargets.Add(dst);
             }
+            if (!record.Backups.Contains(backup))
+            {
+                record.Backups.Add(backup);
+                record.BackupTargets.Add(dst);
+            }
+        }
+
+        void DropBackup(string backup, string dst)
+        {
+            for (var i = state.Backups.Count - 1; i >= 0; i--)
+                if (string.Equals(state.Backups[i], backup, StringComparison.OrdinalIgnoreCase))
+                {
+                    state.Backups.RemoveAt(i);
+                    state.BackupTargets.RemoveAt(i);
+                }
+            for (var i = record.Backups.Count - 1; i >= 0; i--)
+                if (string.Equals(record.Backups[i], backup, StringComparison.OrdinalIgnoreCase))
+                {
+                    record.Backups.RemoveAt(i);
+                    record.BackupTargets.RemoveAt(i);
+                }
+        }
+
+        // 目标未变化的完整复核：身份、大小之外，修改时间按预检值精确核对（确认替换的目标比增量分类更严格）；
+        // 预检记录了摘要时还要复核内容。
+        bool TargetIntact(CopyItem item)
+        {
+            var fact = Fs.FactOf(item.Dst);
+            if (fact == null || !fact.File || fact.Key != item.TargetKey || fact.Size != item.TargetSize) return false;
+            if (item.TargetMtimeTicks != 0 && fact.MtimeTicks != 0 && fact.MtimeTicks != item.TargetMtimeTicks) return false;
+            if (item.TargetHash != null && Fs.Sha256(item.Dst, token) != item.TargetHash) return false;
+            return true;
+        }
+
+        // 已确认替换的文件：先把恢复信息写入复制记录并落盘，再把新副本写入独立暂存目录，
+        // 校验通过后对目标做最后一次完整复核，最后备份原件并原子提交。
+        foreach (var item in replacements)
+        {
+            gate.Checkpoint();
+            state.File = Fs.Leaf(item.Src);
+            Report();
+            var backup = "";
+            var stageDir = "";
+            var journaled = false;
+            var backed = false;   // 原件已移入备份：此后任何失败都必须保留恢复记录。
+            try
+            {
+                var srcFact = Fs.FactOf(item.Src);
+                if (srcFact == null || !srcFact.File || srcFact.Key != item.Key) throw new Failure("来源已变化");
+                // 目标父目录身份复核（与普通复制同一公共方法）。
+                if (TargetDirOk(Fs.Parent(item.Dst), plan, state, "替换", precheckKeys, createdDirs) == null)
+                    throw new Failure("目标目录身份复核未通过，已停止替换");
+                if (!TargetIntact(item)) throw new Failure("目标已变化，已停止替换");
+
+                var dir = Fs.Parent(item.Dst);
+                var guid = Guid.NewGuid().ToString("N").ToUpperInvariant();
+                backup = Path.Combine(dir, "DuoLinnk-" + guid + ".backup");
+                stageDir = Path.Combine(dir, "DuoLinnk-stage-" + guid);
+
+                // 1) 移动原件之前先把恢复信息写入记录；保存失败立即中止，目标不做任何改动。
+                record.Backups.Add(backup);
+                record.BackupTargets.Add(item.Dst);
+                record.Notes.Insert(0, "准备替换 · " + item.Dst + " · 原件备份名 " + Path.GetFileName(backup));
+                if (save != null) save(record);
+                journaled = true;
+
+                // 2) 新文件先写入独立暂存目录，目标位置不出现半成品。
+                var logPath = Path.Combine(Path.GetTempPath(), "duolinnk-robocopy-" + Guid.NewGuid().ToString("N") + ".log");
+                var args = BuildArgs(plan.Options, Fs.Parent(item.Src), stageDir, new[] { Fs.Leaf(item.Src) }, logPath);
+                var (exit, cancelled) = RunRobocopy(args, gate, token, null);
+                result.ExitCode = Math.Max(result.ExitCode, exit);
+                var tail = LogTail(logPath, 200);
+                Fs.TryDelete(logPath);
+                if (cancelled) token.ThrowIfCancellationRequested();
+                var staged = Path.Combine(stageDir, Fs.Leaf(item.Src));
+                var stagedFact = Fs.FactOf(staged);
+                if (exit >= 8 || stagedFact == null || !stagedFact.File || stagedFact.Size != item.Size ||
+                    (item.SourceHash != null && Fs.Sha256(staged, token) != item.SourceHash))
+                    throw new Failure(exit >= 8
+                        ? "robocopy 未能写入" + (tail.Length > 0 ? " · " + tail : "")
+                        : "暂存副本与来源不符，已放弃替换");
+                var stagedKey = stagedFact.Key;
+
+                // 3) 暂存完成后、提交前最后一次完整复核目标：
+                //    大文件复制期间目标可能被其他设备修改，即使身份与大小未变也要用修改时间与摘要确认。
+                gate.Checkpoint();
+                if (!TargetIntact(item))
+                    throw new Failure("暂存期间目标已被其他程序修改，已停止替换");
+
+                // 4) 备份原件，再原子提交替换。
+                gate.Checkpoint();
+                if (!Fs.MoveNoClobber(item.Dst, backup, out var code1)) throw new Failure("无法安全备份，已停止替换 · " + Fs.ErrorText(code1));
+                backed = true;
+                // 备份一落地就纳入运行状态与恢复记录并落盘，后续任何失败都不会丢失恢复信息。
+                KeepBackup(backup, item.Dst);
+                if (save != null) save(record);
+                TestAfterBackup?.Invoke(item.Dst, backup);
+                var moved = Fs.FactOf(backup);
+                if (moved == null || moved.Key != item.TargetKey)
+                {
+                    if (!Fs.Exists(item.Dst)) Fs.MoveNoClobber(backup, item.Dst, out _);
+                    throw new Failure("目标已变化");
+                }
+                if (!Fs.MoveNoClobber(staged, item.Dst, out var code2))
+                {
+                    if (!Fs.Exists(item.Dst) && Fs.MoveNoClobber(backup, item.Dst, out _))
+                    {
+                        DropBackup(backup, item.Dst);
+                        if (save != null) save(record);
+                        throw new Failure("替换中断，已还原 · " + Fs.ErrorText(code2));
+                    }
+                    // 无法自动还原：备份与恢复记录保留，等待用户从历史恢复。
+                    if (save != null) save(record);
+                    throw new Failure("替换中断，原文件保留于 · " + backup);
+                }
+
+                // 5) 提交后复核：大小、可用摘要，并与暂存副本的文件身份比对（防止提交后同大小的其他写入被误判成功）。
+                var written = Fs.FactOf(item.Dst);
+                var ok = written != null && written.File && written.Size == item.Size &&
+                         written.Key == stagedKey &&
+                         (item.SourceHash == null || Fs.Sha256(item.Dst, token) == item.SourceHash);
+                if (!ok) throw new Failure("写入后的文件与来源不符，原件备份于 · " + backup);
+
+                state.Logical += item.Size;
+                state.Transferred += item.Size;
+                record.Notes.Insert(0, "已替换 · " + item.Dst + " · 原件备份 " + Path.GetFileName(backup));
+                if (save != null) save(record);
+            }
+            catch (OperationCanceledException)
+            {
+                if (journaled && backup.Length > 0)
+                {
+                    if (!Fs.Exists(backup) && !Fs.Exists(item.Dst))
+                        DropBackup(backup, item.Dst);                     // 还没动目标：撤回恢复记录
+                    else if (!Fs.Exists(item.Dst) && Fs.Exists(backup) && Fs.MoveNoClobber(backup, item.Dst, out _))
+                        DropBackup(backup, item.Dst);                     // 已备份未提交：还原原件
+                    else if (Fs.Exists(backup))
+                        KeepBackup(backup, item.Dst);                     // 无法自动还原：保留恢复信息
+                    if (save != null) save(record);
+                }
+                throw;
+            }
+            catch (Exception ex)
+            {
+                if (journaled && backup.Length > 0 && !backed && !Fs.Exists(backup))
+                    DropBackup(backup, item.Dst);                         // 原件备份未落地：撤回恢复记录
+                state.Note(item.Dst + " · " + ex.Message);
+                if (journaled && save != null) save(record);
+            }
+            finally
+            {
+                // 无论成功、取消或失败，都尝试清理本项的暂存目录；仍有文件时保留并提示。
+                CleanupStage(stageDir, item.Dst, state);
+            }
+            Report();
+        }
         }
         catch (OperationCanceledException)
         {
@@ -597,7 +642,7 @@ public sealed class CopyEngine
                          (item.SourceHash == null || Fs.Sha256(item.Dst, token) == item.SourceHash) &&
                          now.Key != item.TargetKey;
                 if (ok) { state.Finished++; verifiedBytes += item.Size; continue; }
-                var backup = BackupFor(state, item.Dst);
+                var backup = BackupFor(state, item.Dst) ?? BackupFor(record, item.Dst);
                 if (now == null && backup != null && Fs.Exists(backup))
                 {
                     replaceRecovery++;
@@ -634,42 +679,50 @@ public sealed class CopyEngine
         record.Skipped = plan.Skipped;
         record.Failed = state.Failed;
         record.ExitCode = result.ExitCode;
-        record.Backups = state.Backups.ToList();
-        record.BackupTargets = state.BackupTargets.ToList();
         record.Notes = state.Notes.ToList();
         record.Detail = state.Notes.FirstOrDefault() ?? "";
         Report();
         return result;
     }
 
-    /// <summary>清理替换用的暂存目录：仅在目录属于当前任务且已空时删除；仍有文件时保留并提示。</summary>
+    /// <summary>清理替换用的暂存目录：内容均为从来源写入的副本（派生数据），可安全删除；
+    /// 删除失败时保留并提示，等待人工处理。</summary>
     private static void CleanupStage(string dir, string dst, CopyProgress state)
     {
         try
         {
             if (dir.Length == 0 || !Directory.Exists(dir)) return;
-            if (Directory.EnumerateFileSystemEntries(dir).Any())
-            {
-                state.Note(dst + " · 暂存目录仍有未完成文件，已保留待人工处理 · " + dir);
-                return;
-            }
-            Directory.Delete(dir);
+            Directory.Delete(dir, true);
         }
-        catch { }
+        catch
+        {
+            state.Note(dst + " · 暂存目录未能清理，已保留待人工处理 · " + dir);
+        }
     }
 
-    /// <summary>在进度备份列表中查找某个目标最近一次替换对应的备份文件路径。</summary>
-    private static string? BackupFor(CopyProgress state, string dst)
+    /// <summary>在备份目标列表中查找某个目标最近一次替换对应的备份文件路径。</summary>
+    private static string? BackupFor(List<string> backups, List<string> backupTargets, string dst)
     {
-        for (var i = state.BackupTargets.Count - 1; i >= 0; i--)
+        for (var i = backupTargets.Count - 1; i >= 0; i--)
         {
-            if (string.Equals(state.BackupTargets[i], dst, StringComparison.OrdinalIgnoreCase)) return state.Backups[i];
+            if (string.Equals(backupTargets[i], dst, StringComparison.OrdinalIgnoreCase)) return backups[i];
         }
         return null;
     }
 
-    /// <summary>目标目录身份复核：目录必须存在、不是重解析点、仍在目标卷上。不满足时记录备注并返回 null。</summary>
-    private static Fact? TargetDirOk(string dir, CopyPlan plan, CopyProgress state, string action)
+    private static string? BackupFor(CopyProgress state, string dst) => BackupFor(state.Backups, state.BackupTargets, dst);
+
+    private static string? BackupFor(CopyRecord record, string dst) => BackupFor(record.Backups, record.BackupTargets, dst);
+
+    /// <summary>仅测试使用：原件备份落地后、提交替换前触发（参数为目标与备份路径），抛出异常可模拟提交阶段失败。</summary>
+    internal static Action<string, string>? TestAfterBackup { get; set; }
+
+    /// <summary>目标目录身份复核（创建目录、普通复制、安全替换三个阶段共用）：
+    /// ①存在且是目录、不是重解析点；②仍在目标卷；③预检时已存在的目录身份必须与预检一致（防止排队或
+    /// 执行期间被同卷其他目录替换）；④预检时不存在、也不是本任务创建的目录不使用（防止使用后来出现的
+    /// 目录）。不满足时记录备注并返回 null，只停止受影响的分支，其余项目继续执行。</summary>
+    private static Fact? TargetDirOk(string dir, CopyPlan plan, CopyProgress state, string action,
+        Dictionary<string, Key> precheckKeys, HashSet<string> createdDirs)
     {
         var fact = Fs.FactOf(dir);
         if (fact == null || !fact.Dir || fact.Special)
@@ -682,7 +735,37 @@ public sealed class CopyEngine
             state.Note(dir + " · 目标目录不在目标卷上，已停止" + action);
             return null;
         }
+        if (string.Equals(dir, plan.Dest, StringComparison.OrdinalIgnoreCase)) return fact;
+        if (precheckKeys.TryGetValue(dir, out var expected))
+        {
+            if (!expected.Equals(fact.Key))
+            {
+                state.Note(dir + " · 目标目录已被替换，已停止" + action);
+                return null;
+            }
+            return fact;
+        }
+        if (!createdDirs.Contains(Fs.Norm(dir)))
+        {
+            state.Note(dir + " · 目录在预检后新出现，已停止" + action);
+            return null;
+        }
         return fact;
+    }
+
+    /// <summary>目录创建成功后，把该目录及其位于目标根之下的所有祖先目录登记为本次任务创建。</summary>
+    private static void MarkCreated(string dir, string dest, HashSet<string> createdDirs)
+    {
+        var stop = Fs.Norm(dest);
+        var d = Fs.Norm(dir);
+        if (!d.StartsWith(stop, StringComparison.OrdinalIgnoreCase) || d.Length <= stop.Length) return;
+        while (d.Length > stop.Length && !string.Equals(d, stop, StringComparison.OrdinalIgnoreCase))
+        {
+            createdDirs.Add(d);
+            var parent = Fs.Norm(Fs.Parent(d));
+            if (parent.Length >= d.Length) break;
+            d = parent;
+        }
     }
 
     private static bool MtimeClose(Fact now, CopyItem item) =>
