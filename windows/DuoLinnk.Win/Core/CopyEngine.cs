@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace DuoLinnk.Core;
 
@@ -12,7 +13,7 @@ public sealed class CopyResult
     public string Status { get; set; } = "复制完成";
 }
 
-/// <summary>复制引擎：C# 负责预检与分类，实际写入全部由 robocopy 完成。</summary>
+/// <summary>复制引擎：C# 负责预检与分类并生成计划，实际写入全部由 robocopy 按计划清单完成。</summary>
 public sealed class CopyEngine
 {
     public Action<string> Progress { get; }
@@ -170,8 +171,9 @@ public sealed class CopyEngine
     {
         public string SrcDir = "";
         public string DstDir = "";
-        public string? Filter;
-        public bool Recursive;
+        public List<CopyItem> Files = new();
+        /// <summary>目录创建运行对应的计划项；非空表示该运行只负责创建目录。</summary>
+        public CopyItem? DirItem;
     }
 
     private static string Quote(string path)
@@ -181,20 +183,19 @@ public sealed class CopyEngine
         return "\"" + p + "\"";
     }
 
-    /// <summary>生成传给 robocopy.exe 的参数（不含程序名）。</summary>
-    public static string BuildArgs(CopyOptions o, string srcDir, string dstDir, string? filter, bool recursive, string logPath)
+    /// <summary>生成传给 robocopy.exe 的参数（不含程序名）。files 为空时仅创建目标目录（带一个必然不匹配的过滤名，避免复制来源内容）。</summary>
+    public static string BuildArgs(CopyOptions o, string srcDir, string dstDir, IReadOnlyCollection<string> files, string logPath)
     {
         var parts = new List<string> { Quote(srcDir), Quote(dstDir) };
-        if (filter != null) parts.Add("\"" + filter + "\"");
-        if (recursive) parts.Add("/E");
+        if (files.Count == 0) parts.Add("\"__duolinnk__.nomatch\"");
+        foreach (var name in files) parts.Add("\"" + name + "\"");
         parts.Add(o.Preserve ? "/COPY:DAT" : "/COPY:D");
-        if (recursive) parts.Add(o.Preserve ? "/DCOPY:DAT" : "/DCOPY:D");
+        parts.Add(o.Preserve ? "/DCOPY:DAT" : "/DCOPY:D");
         parts.Add("/R:" + (o.Retry ? Math.Clamp(o.Retries, 0, 20) : 0));
         parts.Add("/W:" + (o.Retry ? Math.Clamp(o.WaitSeconds, 0, 60) : 0));
-        if (recursive && o.Threads > 1) parts.Add("/MT:" + Math.Clamp(o.Threads, 1, 128));
+        if (files.Count >= 4 && o.Threads > 1) parts.Add("/MT:" + Math.Clamp(o.Threads, 1, 128));
         if (o.Resume) parts.Add("/Z");
-        if (o.SkipHidden) parts.Add("/XA:H");
-        // 只复制目标缺少的文件：任何已存在的同名文件一律不覆盖。
+        // 防覆盖：目标在预检后出现的同名文件一律不改写；预检范围之外的内容不跟随。
         parts.Add("/XC");
         parts.Add("/XN");
         parts.Add("/XO");
@@ -208,7 +209,7 @@ public sealed class CopyEngine
         return string.Join(" ", parts);
     }
 
-    /// <summary>给「高级选项」展示的命令行示例。</summary>
+    /// <summary>给「高级选项」展示的命令行示例（按第一个来源目录的待复制文件分组）。</summary>
     public static string PreviewCommand(CopyPlan plan)
     {
         if (plan.Sources.Count == 0) return "";
@@ -217,11 +218,15 @@ public sealed class CopyEngine
         var srcDir = dir ? source.Url : Fs.Parent(source.Url);
         var dstDir = dir ? Path.Combine(plan.Dest, source.Prefix, Fs.Leaf(source.Url))
                          : (source.Prefix.Length > 0 ? Path.Combine(plan.Dest, source.Prefix) : plan.Dest);
-        return "robocopy " + BuildArgs(plan.Options, srcDir, dstDir, dir ? null : Fs.Leaf(source.Url), dir,
-            Path.Combine(Path.GetTempPath(), "duolinnk-robocopy.log"));
+        var names = plan.Items
+            .Where(i => i.Pending && string.Equals(Fs.Parent(i.Src), srcDir, StringComparison.OrdinalIgnoreCase))
+            .Select(i => Fs.Leaf(i.Src)).Take(3).ToList();
+        if (plan.Items.Count(i => i.Pending) > names.Count) names.Add("…");
+        return "robocopy " + BuildArgs(plan.Options, srcDir, dstDir, names, Path.Combine(Path.GetTempPath(), "duolinnk-robocopy.log"));
     }
 
-    public CopyResult Copy(CopyPlan plan, Gate gate, CopyRecord record, Action<CopyProgress> update, CancellationToken token)
+    public CopyResult Copy(CopyPlan plan, Gate gate, CopyRecord record, Action<CopyProgress> update, CancellationToken token,
+        Action<CopyRecord>? save = null)
     {
         var destFact = Fs.FactOf(plan.Dest);
         if (destFact == null || !destFact.Dir || destFact.Key != plan.DestKey || Fs.VolumeId(plan.Dest) != plan.VolumeId)
@@ -230,21 +235,55 @@ public sealed class CopyEngine
 
         var state = new CopyProgress();
         var result = new CopyResult { Progress = state };
-        var runs = new List<Run>();
-        foreach (var source in plan.Sources)
+
+        // 目录创建运行：保持预检顺序（父目录在前），只建目录不复制内容。
+        var dirRuns = new List<Run>();
+        foreach (var item in plan.Items)
         {
-            var isDir = Fs.IsDir(source.Url);
-            var dstDir = source.Prefix.Length > 0 ? Path.Combine(plan.Dest, source.Prefix) : plan.Dest;
-            if (isDir)
-                runs.Add(new Run { SrcDir = source.Url, DstDir = Path.Combine(dstDir, Fs.Leaf(source.Url)), Recursive = true });
-            else
-                runs.Add(new Run { SrcDir = Fs.Parent(source.Url), DstDir = dstDir, Filter = Fs.Leaf(source.Url), Recursive = false });
+            if (item.Dir && item.Status == "目录" && !Fs.IsDir(item.Dst))
+                dirRuns.Add(new Run { SrcDir = item.Src, DstDir = item.Dst, DirItem = item });
         }
-        var replacements = plan.Items.Where(i => i.Replace).ToList();
+
+        // 文件运行：按（来源目录 → 目标目录）分组，显式列出预检确认的文件名；分块避免命令行过长。
+        var fileRuns = new List<Run>();
+        var groups = new Dictionary<string, Run>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in plan.Items.Where(i => i.Pending))
+        {
+            var key = Fs.Parent(item.Src) + "\n" + Fs.Parent(item.Dst);
+            if (!groups.TryGetValue(key, out var run))
+            {
+                run = new Run { SrcDir = Fs.Parent(item.Src), DstDir = Fs.Parent(item.Dst) };
+                groups[key] = run;
+            }
+            run.Files.Add(item);
+        }
+        foreach (var group in groups.Values)
+        {
+            var chunk = new Run { SrcDir = group.SrcDir, DstDir = group.DstDir };
+            var chars = 0;
+            foreach (var item in group.Files)
+            {
+                var name = Fs.Leaf(item.Src);
+                if (chunk.Files.Count >= 200 || (chars + name.Length > 6000 && chunk.Files.Count > 0))
+                {
+                    fileRuns.Add(chunk);
+                    chunk = new Run { SrcDir = group.SrcDir, DstDir = group.DstDir };
+                    chars = 0;
+                }
+                chunk.Files.Add(item);
+                chars += name.Length + 4;
+            }
+            if (chunk.Files.Count > 0) fileRuns.Add(chunk);
+        }
+
         var pending = plan.Items.Where(i => i.Pending).ToList();
-        var roots = RootsOf(runs.Select(r => r.DstDir));
-        var (baseBytes, baseFiles) = Measure(roots);
+        var replacements = plan.Items.Where(i => i.Replace).ToList();
+        var roots = RootsOf(pending.Select(i => Fs.Parent(i.Dst)).Concat(dirRuns.Select(r => r.DstDir)));
         var logs = new List<string>();
+        var clock = Stopwatch.StartNew();
+        var nextSample = 0L;
+        long doneBytes = 0;
+        long doneFiles = 0;
 
         void Report()
         {
@@ -260,27 +299,96 @@ public sealed class CopyEngine
         Report();
         try
         {
-            foreach (var run in runs)
+            foreach (var run in dirRuns.Concat(fileRuns))
             {
                 gate.Checkpoint();
-                state.File = (run.Filter ?? Fs.Leaf(run.SrcDir)) + " → " + Fs.Leaf(run.DstDir);
+                state.File = (run.DirItem != null ? "创建目录 " : "") +
+                    Fs.Leaf(run.DirItem?.Src ?? run.SrcDir) + " → " + Fs.Leaf(run.DirItem?.Dst ?? run.DstDir);
+                Report();
+
                 var logPath = Path.Combine(Path.GetTempPath(), "duolinnk-robocopy-" + Guid.NewGuid().ToString("N") + ".log");
-                var args = BuildArgs(plan.Options, run.SrcDir, run.DstDir, run.Filter, run.Recursive, logPath);
+                List<string> names;
+                if (run.DirItem != null)
+                {
+                    // 执行前复核来源目录仍在且不是重解析点。
+                    var srcDirFact = Fs.FactOf(run.SrcDir);
+                    if (srcDirFact == null || !srcDirFact.Dir || srcDirFact.Special)
+                    {
+                        state.Note(run.DstDir + " · 来源目录已变化，未创建");
+                        Fs.TryDelete(logPath);
+                        continue;
+                    }
+                    names = new List<string>();
+                }
+                else
+                {
+                    // 执行前复核每个文件的来源身份与大小，严格遵循预检范围。
+                    names = new List<string>();
+                    foreach (var item in run.Files)
+                    {
+                        var f = Fs.FactOf(item.Src);
+                        if (f == null || !f.File || f.Key != item.Key || f.Size != item.Size)
+                        {
+                            state.Note(item.Dst + " · 来源已变化，未复制");
+                            continue;
+                        }
+                        names.Add(Fs.Leaf(item.Src));
+                    }
+                    if (names.Count == 0)
+                    {
+                        Fs.TryDelete(logPath);
+                        continue;
+                    }
+                }
+
+                var consumed = 0L;
+                var parsed = false;
+                long? baseBytes = null;
+                long baseFiles = 0;
+                var runDoneBytes = 0L;
+                var runDoneFiles = 0L;
+
+                var args = BuildArgs(plan.Options, run.SrcDir, run.DstDir, names, logPath);
                 var (exit, cancelled) = RunRobocopy(args, gate, token, () =>
                 {
-                    var (bytes, files) = Measure(roots);
-                    state.Transferred = Math.Max(0, bytes - baseBytes);
+                    // 主进度：增量解析 robocopy UNILOG；解析无效时每 5 秒低频抽样兜底。
+                    var (b, f) = ReadLogDelta(logPath, ref consumed);
+                    if (b > 0 || f > 0 || consumed > 0) parsed = true;
+                    if (parsed)
+                    {
+                        runDoneBytes = b;
+                        runDoneFiles = f;
+                    }
+                    else if (clock.ElapsedMilliseconds >= nextSample)
+                    {
+                        nextSample = clock.ElapsedMilliseconds + 5000;
+                        if (baseBytes == null) { var (bb, bf) = Measure(roots); baseBytes = bb; baseFiles = bf; }
+                        var (cb, cf) = Measure(roots);
+                        runDoneBytes = Math.Max(0, cb - baseBytes.Value);
+                        runDoneFiles = Math.Max(0, cf - baseFiles);
+                    }
+                    state.Transferred = doneBytes + runDoneBytes;
+                    state.Finished = (int)Math.Min(pending.Count, doneFiles + runDoneFiles);
                     state.Logical = Math.Min(plan.Writes, state.Transferred);
-                    state.Finished = (int)Math.Min(pending.Count, Math.Max(0, files - baseFiles));
                     Report();
                 });
-                result.ExitCode = exit;
+
+                var (finalBytes, finalFiles) = ReadLogDelta(logPath, ref consumed);
+                if (parsed || finalBytes > 0 || finalFiles > 0 || consumed > 0)
+                {
+                    doneBytes += Math.Max(runDoneBytes, finalBytes);
+                    doneFiles += Math.Max(runDoneFiles, finalFiles);
+                    state.Transferred = doneBytes;
+                    state.Finished = (int)Math.Min(pending.Count, doneFiles);
+                    state.Logical = Math.Min(plan.Writes, state.Transferred);
+                }
                 if (exit >= 8)
                 {
                     var detail = LogTail(logPath);
-                    if (detail.Length > 0) logs.Add(detail);
+                    logs.Add($"robocopy 退出码 {exit}" + (detail.Length > 0 ? " · " + detail : ""));
                 }
                 Fs.TryDelete(logPath);
+                result.ExitCode = Math.Max(result.ExitCode, exit);
                 if (cancelled)
                 {
                     result.Cancelled = true;
@@ -288,12 +396,15 @@ public sealed class CopyEngine
                 }
             }
 
-            // 已确认替换的文件：先备份原文件，再用 robocopy 写入新副本。
+            // 已确认替换的文件：先把恢复信息写入复制记录并落盘，再把新副本写入独立暂存目录，校验通过后原子提交。
             foreach (var item in replacements)
             {
                 gate.Checkpoint();
                 state.File = Fs.Leaf(item.Src);
                 Report();
+                var backup = "";
+                var stageDir = "";
+                var journaled = false;
                 try
                 {
                     var srcFact = Fs.FactOf(item.Src);
@@ -302,45 +413,106 @@ public sealed class CopyEngine
                     if (dstFact == null || !dstFact.File || dstFact.Key != item.TargetKey || dstFact.Size != item.TargetSize) throw new Failure("目标已变化");
 
                     var dir = Fs.Parent(item.Dst);
-                    var backup = Path.Combine(dir, "DuoLinnk-" + Guid.NewGuid().ToString("N").ToUpperInvariant() + ".backup");
-                    if (!Fs.MoveNoClobber(item.Dst, backup, out var code)) throw new Failure("无法安全备份，已停止替换 · " + Fs.ErrorText(code));
+                    var guid = Guid.NewGuid().ToString("N").ToUpperInvariant();
+                    backup = Path.Combine(dir, "DuoLinnk-" + guid + ".backup");
+                    stageDir = Path.Combine(dir, "DuoLinnk-stage-" + guid);
+
+                    // 1) 移动原件之前先把恢复信息写入记录；保存失败立即中止，目标不做任何改动。
+                    record.Backups.Add(backup);
+                    record.BackupTargets.Add(item.Dst);
+                    record.Notes.Insert(0, "准备替换 · " + item.Dst + " · 原件备份名 " + Path.GetFileName(backup));
+                    if (save != null) save(record);
+                    journaled = true;
+
+                    // 2) 新文件先写入独立暂存目录，目标位置不出现半成品。
+                    var logPath = Path.Combine(Path.GetTempPath(), "duolinnk-robocopy-" + Guid.NewGuid().ToString("N") + ".log");
+                    var args = BuildArgs(plan.Options, Fs.Parent(item.Src), stageDir, new[] { Fs.Leaf(item.Src) }, logPath);
+                    var (exit, cancelled) = RunRobocopy(args, gate, token, null);
+                    var tail = LogTail(logPath, 200);
+                    Fs.TryDelete(logPath);
+                    if (cancelled) token.ThrowIfCancellationRequested();
+                    var staged = Path.Combine(stageDir, Fs.Leaf(item.Src));
+                    var stagedFact = Fs.FactOf(staged);
+                    if (exit >= 8 || stagedFact == null || !stagedFact.File || stagedFact.Size != item.Size ||
+                        (item.SourceHash != null && Fs.Sha256(staged, token) != item.SourceHash))
+                        throw new Failure(exit >= 8
+                            ? "robocopy 未能写入" + (tail.Length > 0 ? " · " + tail : "")
+                            : "暂存副本与来源不符，已放弃替换");
+
+                    // 3) 校验通过：备份原件，再原子提交替换。
+                    gate.Checkpoint();
+                    if (!Fs.MoveNoClobber(item.Dst, backup, out var code1)) throw new Failure("无法安全备份，已停止替换 · " + Fs.ErrorText(code1));
                     var moved = Fs.FactOf(backup);
                     if (moved == null || moved.Key != item.TargetKey)
                     {
                         if (!Fs.Exists(item.Dst)) Fs.MoveNoClobber(backup, item.Dst, out _);
                         throw new Failure("目标已变化");
                     }
-
-                    var logPath = Path.Combine(Path.GetTempPath(), "duolinnk-robocopy-" + Guid.NewGuid().ToString("N") + ".log");
-                    var args = BuildArgs(plan.Options, Fs.Parent(item.Src), dir, Fs.Leaf(item.Src), false, logPath);
-                    var (exit, cancelled) = RunRobocopy(args, gate, token, null);
-                    var tail = LogTail(logPath, 200);
-                    Fs.TryDelete(logPath);
-                    if (cancelled)
+                    if (!Fs.MoveNoClobber(staged, item.Dst, out var code2))
                     {
-                        var now = Fs.FactOf(item.Dst);
-                        if (now == null || now.Key != item.Key) Fs.MoveNoClobber(backup, item.Dst, out _);
-                        token.ThrowIfCancellationRequested();
-                    }
-                    var written = Fs.FactOf(item.Dst);
-                    var ok = exit < 8 && written != null && written.File && written.Size == item.Size;
-                    if (ok)
-                    {
+                        if (!Fs.Exists(item.Dst) && Fs.MoveNoClobber(backup, item.Dst, out _))
+                        {
+                            record.Backups.Remove(backup);
+                            record.BackupTargets.Remove(item.Dst);
+                            if (save != null) save(record);
+                            throw new Failure("替换中断，已还原 · " + Fs.ErrorText(code2));
+                        }
                         state.Backups.Add(backup);
                         state.BackupTargets.Add(item.Dst);
-                        state.Logical += item.Size;
-                        state.Transferred += item.Size;
+                        if (save != null) save(record);
+                        throw new Failure("替换中断，原文件保留于 · " + backup);
                     }
-                    else
-                    {
-                        if (!Fs.Exists(item.Dst)) Fs.MoveNoClobber(backup, item.Dst, out _);
-                        throw new Failure(exit >= 8 ? (tail.Length > 0 ? "robocopy 未能写入 · " + tail : "robocopy 未能写入") : "写入后的文件与来源大小不符");
-                    }
+
+                    // 4) 提交后复核内容与身份。
+                    var written = Fs.FactOf(item.Dst);
+                    var ok = written != null && written.File && written.Size == item.Size &&
+                             (item.SourceHash == null || Fs.Sha256(item.Dst, token) == item.SourceHash);
+                    if (!ok) throw new Failure("写入后的文件与来源不符，原件备份于 · " + backup);
+
+                    state.Backups.Add(backup);
+                    state.BackupTargets.Add(item.Dst);
+                    state.Logical += item.Size;
+                    state.Transferred += item.Size;
+                    record.Notes.Insert(0, "已替换 · " + item.Dst + " · 原件备份 " + Path.GetFileName(backup));
+                    if (save != null) save(record);
                 }
-                catch (OperationCanceledException) { throw; }
+                catch (OperationCanceledException)
+                {
+                    CleanupStage(stageDir);
+                    if (journaled && backup.Length > 0)
+                    {
+                        if (!Fs.Exists(backup) && !Fs.Exists(item.Dst))
+                        {
+                            // 还没有动目标：撤回恢复记录。
+                            record.Backups.Remove(backup);
+                            record.BackupTargets.Remove(item.Dst);
+                            if (save != null) save(record);
+                        }
+                        else if (!Fs.Exists(item.Dst) && Fs.Exists(backup) && Fs.MoveNoClobber(backup, item.Dst, out _))
+                        {
+                            record.Backups.Remove(backup);
+                            record.BackupTargets.Remove(item.Dst);
+                            if (save != null) save(record);
+                        }
+                        else if (Fs.Exists(backup))
+                        {
+                            state.Backups.Add(backup);
+                            state.BackupTargets.Add(item.Dst);
+                            if (save != null) save(record);
+                        }
+                    }
+                    throw;
+                }
                 catch (Exception ex)
                 {
+                    CleanupStage(stageDir);
+                    if (journaled && backup.Length > 0 && !Fs.Exists(backup) && !Fs.Exists(item.Dst))
+                    {
+                        record.Backups.Remove(backup);
+                        record.BackupTargets.Remove(item.Dst);
+                    }
                     state.Note(item.Dst + " · " + ex.Message);
+                    if (journaled && save != null) save(record);
                 }
                 Report();
             }
@@ -350,19 +522,30 @@ public sealed class CopyEngine
             result.Cancelled = true;
         }
 
-        // 以落地结果为准统计完成与失败
+        // 以逐项核验的落地结果为准统计完成与失败；不依赖 robocopy 退出码或单一大小判断。
         state.Finished = 0;
         state.Failed = 0;
-        long doneBytes = 0;
+        long verifiedBytes = 0;
         foreach (var item in pending)
         {
             var now = Fs.FactOf(item.Dst);
-            var ok = now != null && now.File && now.Size == item.Size && (!item.Replace || now.Key != item.TargetKey);
-            if (ok) { state.Finished++; doneBytes += item.Size; }
-            else state.Failed++;
+            var ok = now != null && now.File && now.Size == item.Size &&
+                     (!plan.Options.Preserve || MtimeClose(now, item)) &&
+                     (item.SourceHash == null || Fs.Sha256(item.Dst, token) == item.SourceHash) &&
+                     (!item.Replace || now.Key != item.TargetKey);
+            if (ok) { state.Finished++; verifiedBytes += item.Size; }
+            else { state.Failed++; state.Note(item.Dst + " · 未通过核验，请复核"); }
         }
-        state.Directories = plan.Items.Count(i => i.Dir && i.Status == "目录" && Fs.IsDir(i.Dst));
-        state.Logical = Math.Min(plan.Size, doneBytes);
+        var plannedDirs = plan.Items.Count(i => i.Dir && i.Status == "目录");
+        var missingDirs = plan.Items.Count(i => i.Dir && i.Status == "目录" && !Fs.IsDir(i.Dst));
+        if (missingDirs > 0)
+        {
+            foreach (var item in plan.Items.Where(i => i.Dir && i.Status == "目录" && !Fs.IsDir(i.Dst)))
+                state.Note(item.Dst + " · 目录未创建");
+        }
+        state.Directories = plannedDirs - missingDirs;
+        state.Failed += missingDirs;
+        state.Logical = Math.Min(plan.Size, verifiedBytes);
         state.Transferred = state.Logical;
         result.Status = result.Cancelled ? "已取消" : state.Failed > 0 ? "复制有错误" : "复制完成";
         state.Notes.InsertRange(0, logs);
@@ -380,6 +563,15 @@ public sealed class CopyEngine
         Report();
         return result;
     }
+
+    private static void CleanupStage(string dir)
+    {
+        try { if (Directory.Exists(dir)) Directory.Delete(dir, true); } catch { }
+    }
+
+    private static bool MtimeClose(Fact now, CopyItem item) =>
+        item.MtimeTicks == 0 || now.MtimeTicks == 0 ||
+        Math.Abs(now.MtimeTicks - item.MtimeTicks) <= TimeSpan.TicksPerSecond * 2;
 
     private static List<string> RootsOf(IEnumerable<string> targets)
     {
@@ -404,6 +596,41 @@ public sealed class CopyEngine
             catch { }
         }
         return (bytes, files);
+    }
+
+    private static readonly Regex CopyLogLine = new(
+        @"^\s*(?:新文件|新目录|新额外文件|New File|New Dir|New Extra File)\s+(\d+)\s",
+        RegexOptions.Compiled);
+
+    /// <summary>增量读取 robocopy UNILOG（UTF-16），解析已完成文件的数量与字节数。consumed 为已解析的字节偏移。</summary>
+    private static (long bytes, int files) ReadLogDelta(string logPath, ref long consumed)
+    {
+        try
+        {
+            if (!File.Exists(logPath)) return (0, 0);
+            using var stream = new FileStream(logPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            if (stream.Length <= consumed) return (0, 0);
+            stream.Seek(consumed, SeekOrigin.Begin);
+            var rest = new byte[stream.Length - consumed];
+            stream.ReadExactly(rest);
+            var text = Encoding.Unicode.GetString(rest);
+            var lineEnd = text.LastIndexOf('\n');
+            if (lineEnd < 0) return (0, 0);
+            consumed += (lineEnd + 1) * 2;   // UTF-16 每字符 2 字节，只解析完整行
+            long bytes = 0;
+            var files = 0;
+            foreach (var line in text[..lineEnd].Split('\n'))
+            {
+                var match = CopyLogLine.Match(line);
+                if (match.Success && long.TryParse(match.Groups[1].Value, out var size))
+                {
+                    bytes += size;
+                    files++;
+                }
+            }
+            return (bytes, files);
+        }
+        catch { return (0, 0); }
     }
 
     /// <summary>运行一次 robocopy，轮询进度，支持暂停（挂起进程）与取消（结束进程树）。</summary>

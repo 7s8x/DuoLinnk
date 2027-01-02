@@ -40,7 +40,17 @@ public sealed class Prefs
     public int Days { get; set; }
     public string Repository { get; set; } = "7s8x/DuoLinnk";
 
-    public static string Dir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DuoLinnk");
+    public static string Dir
+    {
+        get
+        {
+            // 自动化测试与界面探针通过环境变量指向独立目录，避免覆盖真实用户数据。
+            var custom = Environment.GetEnvironmentVariable("DUOLINNK_DATA_DIR");
+            return string.IsNullOrWhiteSpace(custom)
+                ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DuoLinnk")
+                : custom;
+        }
+    }
     private static string FileName => Path.Combine(Dir, "settings.json");
 
     private static readonly JsonSerializerOptions Json = new()
@@ -97,6 +107,9 @@ public static class Store
     private static string JobsFile => Path.Combine(Prefs.Dir, "tasks.json");
     private static string CopiesFile => Path.Combine(Prefs.Dir, "copies.json");
 
+    /// <summary>最近一次读取历史文件失败的原因；null 表示正常。供界面提示使用。</summary>
+    public static string? DataIssue { get; private set; }
+
     private static List<T> Read<T>(string file)
     {
         try
@@ -104,14 +117,54 @@ public static class Store
             if (!File.Exists(file)) return new List<T>();
             return JsonSerializer.Deserialize<List<T>>(File.ReadAllText(file), Prefs.JsonOptions) ?? new List<T>();
         }
-        catch { return new List<T>(); }
+        catch (Exception ex)
+        {
+            // 读取失败：把损坏文件改名保留，绝不用空列表覆盖它。
+            DataIssue = Path.GetFileName(file) + " 读取失败，已保留原文件：" + ex.Message;
+            Console.Error.WriteLine("[DuoLinnk] " + DataIssue);
+            try
+            {
+                var kept = file + ".corrupt-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
+                File.Move(file, kept);
+                DataIssue += "（已改名为 " + Path.GetFileName(kept) + "）";
+            }
+            catch (Exception moveEx)
+            {
+                DataIssue += "（且无法改名：" + moveEx.Message + "，后续写入将被跳过）";
+                // 改名失败说明文件被占用：进入只读保护，跳过写入以免覆盖。
+                try { File.SetAttributes(file, File.GetAttributes(file) | FileAttributes.ReadOnly); } catch { }
+            }
+            return new List<T>();
+        }
+    }
+
+    private static bool Writable<T>(string file, List<T> items)
+    {
+        // 写入前确认现有内容可读：损坏的旧文件先改名保留，绝不用新数据直接覆盖。
+        if (File.Exists(file))
+        {
+            try { _ = JsonSerializer.Deserialize<List<T>>(File.ReadAllText(file), Prefs.JsonOptions); }
+            catch
+            {
+                var kept = file + ".corrupt-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
+                try { File.Move(file, kept); DataIssue = Path.GetFileName(file) + " 写入前发现损坏，已改名为 " + Path.GetFileName(kept); }
+                catch { return false; }
+            }
+        }
+        return true;
     }
 
     private static void Write<T>(string file, List<T> items)
     {
+        if (!Writable(file, items)) throw new Failure("历史记录文件损坏且无法改名，写入已跳过");
         System.IO.Directory.CreateDirectory(Prefs.Dir);
         var temp = file + ".tmp";
         File.WriteAllText(temp, JsonSerializer.Serialize(items, Prefs.JsonOptions));
+        // 保留上一份有效历史作为 .bak，再原子替换。
+        if (File.Exists(file))
+        {
+            try { File.Copy(file, file + ".bak", overwrite: true); } catch { }
+        }
         File.Move(temp, file, overwrite: true);
     }
 

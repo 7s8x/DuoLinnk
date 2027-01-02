@@ -27,10 +27,11 @@ public static class Program
         Directory.CreateDirectory(_outDir);
         var keep = args.Contains("--keep");
         var root = Path.Combine(Path.GetTempPath(), "duolinnk-probe-" + Guid.NewGuid().ToString("N")[..8]);
-        var backup = BackupState();
 
         try
         {
+            // 数据隔离：探针全程使用独立数据目录，绝不读写真实用户设置与历史。
+            Environment.SetEnvironmentVariable("DUOLINNK_DATA_DIR", Path.Combine(root, "data"));
             BuildFixture(root);
             PreparePrefs(Path.Combine(root, "links"));
 
@@ -322,7 +323,6 @@ public static class Program
         }
         finally
         {
-            RestoreState(backup);
             if (!keep)
             {
                 try { Directory.Delete(root, true); } catch { }
@@ -355,35 +355,12 @@ public static class Program
 
     private static void PreparePrefs(string destination)
     {
-        var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DuoLinnk");
+        var dir = Prefs.Dir;
         Directory.CreateDirectory(dir);
         var prefs = new Prefs { Start = 1, Destination = destination };
         File.WriteAllText(Path.Combine(dir, "settings.json"), System.Text.Json.JsonSerializer.Serialize(prefs, Prefs.JsonOptions));
         File.WriteAllText(Path.Combine(dir, "tasks.json"), "[]");
         File.WriteAllText(Path.Combine(dir, "copies.json"), "[]");
-    }
-
-    private static Dictionary<string, byte[]> BackupState()
-    {
-        var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DuoLinnk");
-        var result = new Dictionary<string, byte[]>();
-        foreach (var name in new[] { "settings.json", "tasks.json", "copies.json" })
-        {
-            var file = Path.Combine(dir, name);
-            if (File.Exists(file)) result[name] = File.ReadAllBytes(file);
-        }
-        return result;
-    }
-
-    private static void RestoreState(Dictionary<string, byte[]> backup)
-    {
-        var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DuoLinnk");
-        foreach (var name in new[] { "settings.json", "tasks.json", "copies.json" })
-        {
-            var file = Path.Combine(dir, name);
-            if (backup.TryGetValue(name, out var bytes)) File.WriteAllBytes(file, bytes);
-            else if (File.Exists(file)) File.Delete(file);
-        }
     }
 
     // ───────────────────────────── 驱动 ─────────────────────────────

@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -20,6 +21,29 @@ public partial class MainWindow : Window
     private bool _busy;
     private CancellationTokenSource? _busyCts;
     private readonly HashSet<Guid> _sessionJobs = new();
+
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        // 有任务进行中（含暂停的 robocopy / 硬链接创建）时先确认，再取消任务并结束子进程。
+        var running = PageLink.HasActive || PageCopy.HasActive;
+        if (running && !_closing)
+        {
+            e.Cancel = true;
+            var ok = ConfirmDialog.Show(this, "退出 DuoLinnk",
+                "任务正在进行，退出会取消当前任务并结束复制子进程。已完成的部分会保留。",
+                null, "退出");
+            if (!ok) return;
+            _closing = true;
+            PageLink.RequestCancel();
+            PageCopy.RequestCancel();
+            if (_busy) _busyCts?.Cancel();
+            Close();
+            return;
+        }
+        base.OnClosing(e);
+    }
+
+    private bool _closing;
 
     public MainWindow()
     {

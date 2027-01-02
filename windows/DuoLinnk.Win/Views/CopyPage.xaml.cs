@@ -470,7 +470,9 @@ public partial class CopyPage : UserControl
                     if (clock.ElapsedMilliseconds - uiTick < 120) return;
                     uiTick = clock.ElapsedMilliseconds;
                     Dispatcher.BeginInvoke(() => OnProgress(request, p));
-                }, cts.Token);
+                }, cts.Token,
+                    // 替换流程会在移动原件前落盘恢复信息；保存失败会中止替换。
+                    request.Persist ? new Action<CopyRecord>(r => Store.SaveCopy(r)) : null);
             }
             catch (Exception ex) { error = ex.Message; }
             Dispatcher.BeginInvoke(() => OnCopyFinished(request, result, error));
@@ -541,7 +543,10 @@ public partial class CopyPage : UserControl
         MiniUpdated?.Invoke();
     }
 
-    private void BtnCancelCopy_Click(object sender, RoutedEventArgs e)
+    private void BtnCancelCopy_Click(object sender, RoutedEventArgs e) => RequestCancel();
+
+    /// <summary>取消当前复制任务（窗口退出确认时也会调用），会结束 robocopy 子进程树。</summary>
+    public void RequestCancel()
     {
         if (_cts == null) return;
         _cancelling = true;

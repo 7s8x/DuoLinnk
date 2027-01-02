@@ -13,6 +13,8 @@ void Section(string name) => Console.WriteLine("\n== " + name);
 var root = Path.Combine(Path.GetTempPath(), "duolinnk-selftest-" + Guid.NewGuid().ToString("N")[..8]);
 Directory.CreateDirectory(root);
 Console.WriteLine("workspace: " + root);
+// 数据隔离：自检全程使用独立数据目录，不读写真实用户设置与历史。
+Environment.SetEnvironmentVariable("DUOLINNK_DATA_DIR", Path.Combine(root, "data"));
 
 string Write(string rel, int bytes)
 {
@@ -164,9 +166,108 @@ try
     var strictPlan = copy.Plan(new List<SourceRef> { new() { Url = copySrc } }, copyDest, new CopyOptions { Strict = true });
     Check(strictPlan.Items.Any(i => i.Classification == "内容相同"), "增量+严格比对：内容相同");
 
-    // 命令行参数检查
-    var cmdArgs = CopyEngine.BuildArgs(new CopyOptions(), copySrc, Path.Combine(copyDest, "资料"), null, true, @"C:\temp\log.log");
-    Check(cmdArgs.Contains("/XC /XN /XO") && cmdArgs.Contains("/E") && cmdArgs.Contains("/UNILOG:") && cmdArgs.Contains("/MT:8"), "参数：/E /XC /XN /XO /MT /UNILOG");
+    // 命令行参数检查（按预检清单逐文件复制，不再整目录 /E）
+    var cmdArgs = CopyEngine.BuildArgs(new CopyOptions(), copySrc, Path.Combine(copyDest, "资料"),
+        new[] { "a.txt", "b.txt", "c.txt", "d.txt", "e.txt" }, @"C:\temp\log.log");
+    Check(cmdArgs.Contains("/XC /XN /XO") && !cmdArgs.Contains("/E") && cmdArgs.Contains("/UNILOG:") && cmdArgs.Contains("/MT:8"),
+        "参数：逐文件 /XC /XN /XO /MT /UNILOG，无 /E");
+
+    // ── 复制范围与执行隔离 ──
+    Section("复制 范围一致与失败判定");
+    var resumed = Path.Combine(copyDest, "资料", "视频", "片段.bin");
+    File.Delete(resumed);
+    var dotDir = Path.Combine(copySrc, ".git");
+    Directory.CreateDirectory(dotDir);
+    File.WriteAllText(Path.Combine(dotDir, "config"), "[core]");
+    var hiddenPath = Path.Combine(copySrc, "hidden.bin");
+    File.WriteAllBytes(hiddenPath, new byte[100]);
+    File.SetAttributes(hiddenPath, FileAttributes.Hidden);
+    var foreignDst = Path.Combine(copyDest, "资料", "外来文件.txt");
+    File.WriteAllText(foreignDst, "foreign");
+    var scopeOptions = new CopyOptions { Threads = 4, SkipHidden = true };
+    var scopePlan = copy.Plan(new List<SourceRef> { new() { Url = copySrc } }, copyDest, scopeOptions);
+    Check(scopePlan.Count == 1 && scopePlan.Items.First(i => i.Pending).Dst.EndsWith("片段.bin"),
+        $"范围：预检仅 1 项（不含 .git 与隐藏文件）-> {scopePlan.Count}");
+    // 预检之后来源再新增文件：执行不得带出清单之外的内容。
+    File.WriteAllText(Path.Combine(copySrc, "预检后新增.txt"), "late");
+    var scopeRecord = new CopyRecord { Title = scopePlan.Title, Dest = copyDest, Total = scopePlan.Count, Writes = scopePlan.Size };
+    var scopeResult = copy.Copy(scopePlan, new Gate(), scopeRecord, _ => { }, CancellationToken.None);
+    Check(scopeResult.Status == "复制完成" && scopeResult.Progress.Failed == 0, $"范围：执行完成，失败 {scopeResult.Progress.Failed}");
+    Check(File.Exists(resumed), "范围：清单内文件已复制");
+    Check(!Directory.Exists(Path.Combine(copyDest, "资料", ".git")) && !File.Exists(Path.Combine(copyDest, "资料", "hidden.bin")),
+        "范围：.git 与隐藏文件未进入目标");
+    Check(File.ReadAllText(foreignDst) == "foreign", "范围：预检之外的目标文件未被触碰");
+    Check(!File.Exists(Path.Combine(copyDest, "资料", "预检后新增.txt")), "范围：预检后新增的来源文件未复制");
+
+    // 来源消失：robocopy 无可写项也不误报成功
+    var vanishPlan = copy.Plan(new List<SourceRef> { new() { Url = copySrc } }, copyDest, scopeOptions);
+    Check(vanishPlan.Count == 1, $"失败判定：来源待复制 1 项 -> {vanishPlan.Count}");
+    File.Delete(Path.Combine(copySrc, "预检后新增.txt"));
+    var vanishRecord = new CopyRecord { Title = vanishPlan.Title, Dest = copyDest, Total = vanishPlan.Count, Writes = vanishPlan.Size };
+    var vanishResult = copy.Copy(vanishPlan, new Gate(), vanishRecord, _ => { }, CancellationToken.None);
+    Check(vanishResult.Status == "复制有错误" && vanishResult.Progress.Failed == 1,
+        $"失败判定：来源消失计为失败 -> {vanishResult.Status} / {vanishResult.Progress.Failed}");
+    Check(vanishRecord.Notes.Any(n => n.Contains("待核验") || n.Contains("来源已变化")), "失败判定：备注说明待核验原因");
+
+    // ── 历史存储保护 ──
+    Section("历史存储损坏保护");
+    var dataDir = Prefs.Dir;
+    File.WriteAllText(Path.Combine(dataDir, "tasks.json"), "{ 这不是合法 JSON ");
+    var loadedJobs = Store.LoadJobs();
+    Check(loadedJobs.Count == 0, "损坏保护：读取失败返回空且不抛出");
+    var corruptFiles = Directory.GetFiles(dataDir, "tasks.json.corrupt-*");
+    Check(corruptFiles.Length == 1, "损坏保护：损坏文件已改名保留");
+    Store.SaveJob(new Job { Status = "第一条" });
+    Check(!File.Exists(Path.Combine(dataDir, "tasks.json")) || File.Exists(corruptFiles[0]), "损坏保护：写入不动损坏备份");
+    Store.SaveJob(new Job { Status = "第二条" });
+    Check(File.Exists(Path.Combine(dataDir, "tasks.json.bak")), "损坏保护：覆盖前保留上一份 .bak");
+    Check(Store.LoadJobs().Count == 2, "损坏保护：恢复后可正常读写");
+
+    // ── 取消保留进度 ──
+    Section("取消 保留已完成进度");
+    var cancelSrc = Path.Combine(root, "cancelsrc");
+    Directory.CreateDirectory(cancelSrc);
+    for (var i = 0; i < 10000; i++) File.WriteAllBytes(Path.Combine(cancelSrc, "f" + i + ".txt"), new byte[8]);
+    var cancelDest = Path.Combine(root, "canceldest");
+    Directory.CreateDirectory(cancelDest);
+    var cancelEngine = new LinkEngine();
+    var cancelPlan = cancelEngine.Plan(new List<SourceRef> { new() { Url = cancelSrc } }, cancelDest, false, false);
+    var cancelCts = new CancellationTokenSource();
+    var cancelGate = new Gate { Token = cancelCts.Token };
+    var cancelledSignal = new ManualResetEventSlim(false);
+    var cancelJob = cancelEngine.Execute(cancelPlan, cancelGate, null, p =>
+    {
+        if (p.Done >= 500) { cancelCts.Cancel(); cancelledSignal.Set(); }
+    }, null);
+    cancelledSignal.Wait(5000);
+    Check(cancelJob.Status == "已取消", "取消：任务状态为已取消 -> " + cancelJob.Status);
+    var madeCount = cancelJob.Entries.Count(e => e.Result == "已创建");
+    Check(madeCount > 0 && madeCount < 10000, $"取消：保留已完成 {madeCount} 项（0 < made < 10000）");
+    var savedJob = Store.LoadJobs().FirstOrDefault(j => j.Id == cancelJob.Id);
+    Check(savedJob != null && savedJob.Entries.Count(e => e.Result == "已创建") == madeCount,
+        "取消：实际进度已持久化到历史库");
+
+    // ── 转换日志保存失败时中止 ──
+    Section("转换 记录保存失败即中止");
+    var blockedDir = Path.Combine(root, "blocked-data");
+    File.WriteAllText(blockedDir, "占据路径，使 CreateDirectory 失败");
+    Environment.SetEnvironmentVariable("DUOLINNK_DATA_DIR", blockedDir);
+    var dest3 = Path.Combine(root, "dest3");
+    Directory.CreateDirectory(Path.Combine(dest3, "纪录片"));
+    var clashFile = Path.Combine(dest3, "纪录片", "海边.txt");
+    File.Copy(a, clashFile);
+    var plan4 = engine.Plan(sources, dest3, false, false);
+    var clash4 = plan4.Entries.First(e => e.Dst.EndsWith("海边.txt"));
+    var cmp4 = engine.CompareLink(clash4, plan4.DestKey);
+    Check(cmp4.Equal, "转换前置：同名同内容可转换");
+    var before = File.ReadAllText(clashFile);
+    var badJob = engine.Execute(plan4, new Gate(), new Dictionary<string, LinkComparison> { [clash4.Dst] = cmp4 }, null, null);
+    var badEntry = badJob.Entries.First(e => e.Dst == clash4.Dst);
+    Check(badEntry.Result.Contains("历史记录保存失败"), "转换：记录保存失败即中止 -> " + badEntry.Result);
+    Check(badEntry.LinkBackup == null && File.Exists(clashFile) && badEntry.Conversion == null,
+        "转换：未产生备份，目标文件仍在");
+    Check(File.ReadAllText(clashFile) == before, "转换：目标内容未被改动");
+    Environment.SetEnvironmentVariable("DUOLINNK_DATA_DIR", Path.Combine(root, "data"));
 }
 catch (Exception ex)
 {

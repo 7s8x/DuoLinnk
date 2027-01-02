@@ -199,11 +199,18 @@ public sealed class LinkEngine
             throw new Failure("目标卷已变化");
 
         job.Status = "中断";
-        var persist = (Job snapshot) => { if (record) { try { Store.SaveJob(snapshot); } catch { } } };
-
-        var sample = new LinkProgress();
         var watch = Stopwatch.StartNew();
         var lastReport = 0L;
+        var lastSave = 0L;
+        // record=false 时不落盘；返回 false 表示历史库写入失败，转换类操作必须据此中止。
+        bool persist(Job snapshot)
+        {
+            if (!record) return true;
+            try { Store.SaveJob(snapshot); return true; }
+            catch { return false; }
+        }
+
+        var sample = new LinkProgress();
         var parents = new Dictionary<string, Key>(StringComparer.OrdinalIgnoreCase) { [job.Dest] = job.DestKey };
         var errors = 0;
 
@@ -233,7 +240,8 @@ public sealed class LinkEngine
                             {
                                 job.Entries[journalIndex].LinkBackup = path;
                                 job.Entries[journalIndex].Conversion = intent;
-                                persist(Clone(job));
+                                // 转换日志必须先落盘才允许移动原文件；保存失败则中止转换。
+                                if (!persist(Clone(job))) throw new Failure("历史记录保存失败，已停止转换，文件未改动");
                             });
                             job.Entries[i].LinkBackup = backup;
                             job.Entries[i].Result = "已创建";
@@ -280,8 +288,17 @@ public sealed class LinkEngine
                         Skipped = sample.Skipped, Directories = sample.Directories, Done = sample.Done
                     });
                 }
-                if ((i + 1) % 512 == 0) persist(Clone(job));
+                // 大任务节流：周期性落盘最多每 3 秒一次，避免每 512 项全量序列化历史库。
+                if ((i + 1) % 512 == 0 && now - lastSave >= 3000)
+                {
+                    lastSave = now;
+                    persist(Clone(job));
+                }
             }
+        }
+        catch (OperationCanceledException)
+        {
+            // 取消：保留已完成进度并随返回值持久化，不用初始预检覆盖历史。
         }
         finally
         {
@@ -299,6 +316,11 @@ public sealed class LinkEngine
 
     private static string Apply(Entry e, Key parent)
     {
+        // 写入前重新确认实际父目录身份，防止父目录被替换后链接落到错误位置。
+        var parentFact = Fs.FactOf(Fs.Parent(e.Dst));
+        if (parentFact == null || !parentFact.Dir || parentFact.Special || parentFact.Key != parent)
+            throw new Failure("目标目录已变化");
+
         if (e.Dir)
         {
             var merging = e.Result == "合并";
@@ -309,7 +331,7 @@ public sealed class LinkEngine
                 catch (Exception ex) { throw new Failure(ex.Message); }
             }
             var info = Fs.FactOf(e.Dst) ?? throw new Failure("目标目录已变化");
-            if (!info.Dir || info.Special || info.Key.Dev != parent.Dev) throw new Failure("目标目录已变化");
+            if (!info.Dir || info.Special) throw new Failure("目标目录已变化");
             if (merging && e.TargetDirectoryKey != null && info.Key != e.TargetDirectoryKey) throw new Failure("目标目录已变化");
             e.TargetDirectoryKey = info.Key;
             return merging ? "合并" : "已建目录";

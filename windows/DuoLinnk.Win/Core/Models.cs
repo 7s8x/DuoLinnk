@@ -216,10 +216,10 @@ public sealed class CopyPlan
         {
             if (Blocked != null) return Blocked;
             if (Count == 0) return Folders > 0 ? "仅创建空目录结构" : "没有可复制的项目";
-            if (Network) return "网络路径 · robocopy 按文件复制，可开启断点续传 (/Z)。";
+            if (Network) return "网络路径 · robocopy 按预检清单逐项写入，可开启断点续传 (/Z)。";
             return Options.Incremental
-                ? "robocopy 只复制目标缺少的文件，同名默认跳过。"
-                : "robocopy 只复制目标缺少的文件，同名冲突需确认后备份替换。";
+                ? "robocopy 按预检清单写入目标缺少的文件，同名默认跳过。"
+                : "robocopy 按预检清单写入；同名冲突需确认后备份替换。";
         }
     }
 

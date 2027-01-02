@@ -692,7 +692,10 @@ public partial class LinkPage : UserControl
         if (!pause) NextLink();
     }
 
-    private void BtnCancelLinks_Click(object sender, RoutedEventArgs e)
+    private void BtnCancelLinks_Click(object sender, RoutedEventArgs e) => RequestCancel();
+
+    /// <summary>取消当前硬链接任务（窗口退出确认时也会调用），会结束关联的子进程。</summary>
+    public void RequestCancel()
     {
         if (_cts == null) return;
         _cancelling = true;

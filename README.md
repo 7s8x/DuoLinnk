@@ -100,15 +100,14 @@ zsh package.sh
 Windows 版源码位于 [`windows/`](windows/README.md)，使用 **.NET 8 + WPF** 实现，界面沿用 macOS 版的结构与配色：左侧工作区导航，右侧卡片式工作区与设置窗口。核心判定规则与 macOS 版一致，**复制写入由 Windows 自带的 `robocopy` 完成**。需要 Windows 10 / 11（x64）。
 
 - **硬链接**　`CreateFileW` + `GetFileInformationByHandle` 读取文件身份，`CreateHardLinkW` 创建链接；同卷校验、跨卷拒绝；重名文件比对 SHA-256 后可确认备份原件并转换；支持核验、补链预览与执行、继续创建、转换检查与恢复原件。仅支持本地 NTFS / ReFS 卷。
-- **复制**　预检分类、冲突处理、增量快筛与严格比对（预检时计算 SHA-256），替换项先备份为同目录 `DuoLinnk-<GUID>.backup`，失败自动回滚。写入全部交给 `robocopy`（`/E /COPY:DAT /DCOPY:DAT /R:n /W:n /MT:n /Z /XA:H /XC /XN /XO /XJ … /UNILOG`）；进度按目标大小轮询，暂停/继续使用进程挂起与恢复，取消结束整棵进程树。
+- **复制**　预检分类、冲突处理、增量快筛与严格比对（预检时计算 SHA-256），执行严格按预检清单写入并复核来源身份；替换项先把恢复信息写入复制记录，再把新文件写入独立暂存目录，校验通过后备份原件并原子提交，失败自动还原。写入全部交给 `robocopy`（`/COPY:DAT /DCOPY:DAT /R:n /W:n /MT:n /Z /XC /XN /XO /XJ … /UNILOG`）；进度按 robocopy 日志增量读取；暂停/继续使用进程挂起与恢复，取消结束整棵进程树；结果以逐项核验为准，未通过的项目计入失败。
 - **查询 / 历史 / 设置**　与 macOS 版对应的扫描、比对、报告、CSV 导出、历史核验与补链、设置项（通用、硬链接、查询、历史、存储兼容性、关于）。设置与历史保存在 `%LOCALAPPDATA%\DuoLinnk\` 下的 `settings.json`、`tasks.json`、`copies.json`。
 - **与 macOS 版的差异**　没有 APFS 克隆、rsync、分块传输与复制写后 SHA-256 校验，续传使用 robocopy `/Z`；没有访达「服务」与菜单栏快捷键；硬链接不支持 FAT32、exFAT 与网络位置；界面文字为简体中文；窗口按钮按 Windows 习惯位于右上角（最小化、最大化/还原、关闭），支持拖动标题栏与双击最大化。
 
 ```sh
 cd windows
-bash pack.sh              # 框架依赖版 → dist/DuoLinnk-win-x64，需要 .NET 8 Desktop Runtime
-bash pack.sh standalone   # 自包含单文件 → dist/DuoLinnk-win-x64-standalone，无需安装运行时
-bash test.sh --probe      # 核心自检 + 界面探针（38 张截图）
+bash pack.sh           # 自包含单文件 → dist/DuoLinnk-win-x64-standalone/DuoLinnk.exe，即开即用
+bash test.sh --probe   # 核心自检 + 界面探针（38 张截图）
 ```
 
 详细的构建方式、功能对照、目录结构与已知差异见 [windows/README.md](windows/README.md)。
