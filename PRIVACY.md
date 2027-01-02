@@ -6,7 +6,7 @@
 
 Windows 版同样无需账号，不检查更新，没有统计、广告或崩溃上报。仅在点击「GitHub ↗」或「隐私说明 ↗」时交由默认浏览器打开网页。
 
-设置与历史以未加密的 JSON 保存在 `%LOCALAPPDATA%\DuoLinnk\`：`settings.json`（偏好设置）、`tasks.json`（硬链接历史与转换恢复记录）、`copies.json`（复制历史），可能包含完整路径、备份路径与文件身份，不保存文件正文。关闭记录后新任务仅在当前会话有效；忘记记录不会删除硬链接、目标文件或备份。复制写入由系统自带的 `robocopy.exe` 完成，替换前会把原件改名为同目录下的 `DuoLinnk-<GUID>.backup`，这类文件可能被同步。查询、复制、CSV 导出与存储测试的说明同样适用：导出文件为明文，测试会在所选目录留下样本。
+设置与历史以未加密的 JSON 保存在 `%LOCALAPPDATA%\DuoLinnk\`：`settings.json`（偏好设置）、`tasks.json`（硬链接历史与转换恢复记录）、`copies.json`（复制历史），可能包含完整路径、备份路径与文件身份，不保存文件正文。关闭记录后新任务仅在当前会话有效；忘记记录不会删除硬链接、目标文件或备份。为防止历史文件损坏丢失，每次写入会保留上一份备份 `tasks.json.bak`、`copies.json.bak`；读取失败时，损坏文件会改名为 `tasks.json.corrupt-<时间戳>`、`copies.json.corrupt-<时间戳>` 保留在同目录等待人工处理。这些备份与损坏文件同样是明文 JSON，可能包含完整路径、文件身份及旧任务数据；「忘记记录」只删除主文件，备份与损坏文件中仍可能残留旧记录，不再需要时请手动删除。复制写入由系统自带的 `robocopy.exe` 完成，替换前会把原件改名为同目录下的 `DuoLinnk-<GUID>.backup`，这类文件可能被同步。查询、复制、CSV 导出与存储测试的说明同样适用：导出文件为明文，测试会在所选目录留下样本。
 
 ## 本机会保留什么
 
@@ -29,6 +29,8 @@ Windows 版同样无需账号，不检查更新，没有统计、广告或崩溃
 ## English summary
 
 Reviewing a hard link conflict can read both files for SHA-256 comparison. Conversion creates a temporary link and keeps a sibling backup. History and JSON exports may include backup paths. Local recovery journals can also contain original file identity, time, size, SHA-256, parent identity and temporary link names. These journal details are excluded from JSON exports. Restoration and reconciliation read the backup. Local journals may include the restoration time. Moving a temporary link to Trash requires confirmation and may leave its link count unchanged. Synced folders may upload backups. Forgetting a job does not remove them.
+
+On Windows, to guard against corrupted history files every write keeps one previous plain-text backup (`tasks.json.bak`, `copies.json.bak`), and unreadable files are renamed to `*.json.corrupt-<timestamp>` for manual review. Forgetting a record removes only the main file; these backups and quarantined files may still contain old paths, identities and task data. Delete them manually when no longer needed.
 
 DuoLinnk processes file metadata locally. Copies and temporary files are written to the selected destination, which may be a network share or a synced folder. Queued jobs are session-only. By default, started copies keep local SQLite records of paths, identities, errors and progress. Verification or resuming may store SHA-256 digests. Partial files may remain at the destination. On shares without exclusive rename, a newly created file may be visible under its final name before verification finishes. Forgetting a record removes recovery information without removing files. Copy history is excluded from hard link retention and JSON exports. Hard link history, including paths, is stored in a local SQLite database by default. Turn off recording in Settings → History to keep new tasks session-only. Existing records remain until removed. Preferences can retain folder paths independently.
 

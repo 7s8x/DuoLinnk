@@ -107,7 +107,7 @@ Windows 版源码位于 [`windows/`](windows/README.md)，使用 **.NET 8 + WPF*
 ```sh
 cd windows
 bash pack.sh           # 自包含单文件 → dist/DuoLinnk-win-x64-standalone/DuoLinnk.exe，即开即用
-bash test.sh --probe   # 核心自检 + 界面探针（38 张截图）
+bash test.sh --probe   # 核心自检 + 界面探针（41 张截图）
 ```
 
 详细的构建方式、功能对照、目录结构与已知差异见 [windows/README.md](windows/README.md)。

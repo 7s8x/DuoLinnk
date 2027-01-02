@@ -209,6 +209,86 @@ try
         $"失败判定：来源消失计为失败 -> {vanishResult.Status} / {vanishResult.Progress.Failed}");
     Check(vanishRecord.Notes.Any(n => n.Contains("待核验") || n.Contains("来源已变化")), "失败判定：备注说明待核验原因");
 
+    // ── 替换安全边界 ──
+    Section("复制 替换安全与失败状态");
+
+    // 目标在预检后、执行前被删除：普通复制阶段不得绕过安全替换流程写入。
+    var delSrcDir = Path.Combine(root, "repl-del-src");
+    var delDstDir = Path.Combine(root, "repl-del-dst");
+    var delSrcFile = Path.Combine(delSrcDir, "doc.txt");
+    var delDstFile = Path.Combine(delDstDir, "repl-del-src", "doc.txt");
+    Directory.CreateDirectory(delSrcDir);
+    Directory.CreateDirectory(Path.GetDirectoryName(delDstFile)!);
+    File.WriteAllText(delSrcFile, "brand-new-content");
+    File.WriteAllText(delDstFile, "old");
+    var delPlan = copy.Plan(new List<SourceRef> { new() { Url = delSrcDir } }, delDstDir, new CopyOptions());
+    File.Delete(delDstFile);
+    delPlan.SelectReplacements(new HashSet<string> { delDstFile });
+    var delRecord = new CopyRecord { Title = delPlan.Title, Dest = delDstDir, Total = delPlan.Count, Writes = delPlan.Size };
+    var delResult = copy.Copy(delPlan, new Gate(), delRecord, _ => { }, CancellationToken.None);
+    Check(!File.Exists(delDstFile), "替换安全：目标被删除后未绕过安全流程写入");
+    Check(delResult.Status == "复制有错误" && delResult.Progress.Failed >= 1,
+        $"替换安全：目标已消失计为失败 -> {delResult.Status} / {delResult.Progress.Failed}");
+    Check(!Directory.EnumerateDirectories(delDstDir, "DuoLinnk-stage-*").Any(), "替换安全：目标消失后无残留暂存目录");
+
+    // 目标等长修改（大小不变）：执行前检测到修改时间与预检不一致，停止替换。
+    var modSrcDir = Path.Combine(root, "repl-mod-src");
+    var modDstDir = Path.Combine(root, "repl-mod-dst");
+    var modDstFile = Path.Combine(modDstDir, "repl-mod-src", "same.txt");
+    Directory.CreateDirectory(modSrcDir);
+    Directory.CreateDirectory(Path.GetDirectoryName(modDstFile)!);
+    File.WriteAllText(Path.Combine(modSrcDir, "same.txt"), "AAAAAAAAAA");
+    File.WriteAllText(modDstFile, "BBBBBBBBBB");
+    File.SetLastWriteTimeUtc(modDstFile, DateTime.UtcNow - TimeSpan.FromSeconds(30));
+    var modPlan = copy.Plan(new List<SourceRef> { new() { Url = modSrcDir } }, modDstDir, new CopyOptions());
+    File.WriteAllText(modDstFile, "CCCCCCCCCC");
+    modPlan.SelectReplacements(new HashSet<string> { modDstFile });
+    var modRecord = new CopyRecord { Title = modPlan.Title, Dest = modDstDir, Total = modPlan.Count, Writes = modPlan.Size };
+    var modResult = copy.Copy(modPlan, new Gate(), modRecord, _ => { }, CancellationToken.None);
+    Check(File.ReadAllText(modDstFile) == "CCCCCCCCCC", "替换安全：等长修改的目标未被覆盖");
+    Check(modResult.Status == "复制有错误", $"替换安全：等长修改被识别并停止 -> {modResult.Status}");
+    Check(modResult.Progress.Backups.Count == 0 && !Directory.GetFiles(modDstDir, "DuoLinnk-*.backup", SearchOption.AllDirectories).Any(),
+        "替换安全：等长修改未产生备份文件");
+    Check(!Directory.EnumerateDirectories(modDstDir, "DuoLinnk-stage-*").Any(), "替换安全：等长修改后无残留暂存目录");
+
+    // 批量替换 100 个文件：全部成功且无残留暂存空目录。
+    var bulkSrcDir = Path.Combine(root, "repl-bulk-src");
+    var bulkDstDir = Path.Combine(root, "repl-bulk-dst");
+    Directory.CreateDirectory(bulkSrcDir);
+    Directory.CreateDirectory(Path.Combine(bulkDstDir, "repl-bulk-src"));
+    for (var i = 0; i < 100; i++)
+    {
+        File.WriteAllText(Path.Combine(bulkSrcDir, "f" + i + ".txt"), "new-" + i);
+        File.WriteAllText(Path.Combine(bulkDstDir, "repl-bulk-src", "f" + i + ".txt"), "old");
+    }
+    var bulkPlan = copy.Plan(new List<SourceRef> { new() { Url = bulkSrcDir } }, bulkDstDir, new CopyOptions());
+    var bulkTargets = bulkPlan.Items.Where(i => i.Replaceable).Select(i => i.Dst).ToHashSet();
+    Check(bulkTargets.Count == 100, $"批量替换：100 项可替换 -> {bulkTargets.Count}");
+    bulkPlan.SelectReplacements(bulkTargets);
+    var bulkRecord = new CopyRecord { Title = bulkPlan.Title, Dest = bulkDstDir, Total = bulkPlan.Count, Writes = bulkPlan.Size };
+    var bulkResult = copy.Copy(bulkPlan, new Gate(), bulkRecord, _ => { }, CancellationToken.None);
+    Check(bulkResult.Status == "复制完成" && bulkResult.Progress.Backups.Count == 100,
+        $"批量替换：100 项完成 -> {bulkResult.Status} / 备份 {bulkResult.Progress.Backups.Count}");
+    Check(!Directory.EnumerateDirectories(bulkDstDir, "DuoLinnk-stage-*", SearchOption.AllDirectories).Any(),
+        "批量替换：无残留暂存目录");
+    Check(File.ReadAllText(Path.Combine(bulkDstDir, "repl-bulk-src", "f0.txt")) == "new-0", "批量替换：内容已更新");
+
+    // 来源被独占锁定：robocopy 退出码 ≥ 8 必须反映到最终状态，不得显示复制完成。
+    var lockSrcDir = Path.Combine(root, "lock-src");
+    var lockDstDir = Path.Combine(root, "lock-dst");
+    Directory.CreateDirectory(lockSrcDir);
+    Directory.CreateDirectory(lockDstDir);
+    var lockSrcA = Path.Combine(lockSrcDir, "a.txt");
+    File.WriteAllText(lockSrcA, "alpha");
+    var lockPlan = copy.Plan(new List<SourceRef> { new() { Url = lockSrcDir } }, lockDstDir, new CopyOptions());
+    using (new FileStream(lockSrcA, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+    {
+        var lockRecord = new CopyRecord { Title = lockPlan.Title, Dest = lockDstDir, Total = lockPlan.Count, Writes = lockPlan.Size };
+        var lockResult = copy.Copy(lockPlan, new Gate(), lockRecord, _ => { }, CancellationToken.None);
+        Check(lockResult.ExitCode >= 8, $"失败状态：robocopy 退出码 {lockResult.ExitCode} ≥ 8");
+        Check(lockResult.Status == "复制有错误", $"失败状态：robocopy 失败不得显示复制完成 -> {lockResult.Status}");
+    }
+
     // ── 历史存储保护 ──
     Section("历史存储损坏保护");
     var dataDir = Prefs.Dir;

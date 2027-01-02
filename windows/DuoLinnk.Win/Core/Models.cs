@@ -159,7 +159,7 @@ public sealed class CopyItem
     public long Size { get; set; }
     public long MtimeTicks { get; set; }
     public string Status { get; set; } = "";
-    /// <summary>目录不参与；待复制的普通文件为 true。</summary>
+    /// <summary>目录不参与；参与普通复制的待复制文件为 true（确认替换的项同样为 true，但执行走安全替换流程）。</summary>
     public bool Pending { get; set; }
     public bool Replace { get; set; }
     public bool Replaceable { get; set; }

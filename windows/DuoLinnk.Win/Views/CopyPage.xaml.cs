@@ -45,7 +45,7 @@ public partial class CopyPage : UserControl
     private Request? _active;
     private readonly List<CopyPlan> _queue = new();
     private readonly List<CopySummary> _results = new();
-    private bool _showing, _paused, _cancelling;
+    private bool _showing, _paused, _cancelling, _shuttingDown;
     private CopyProgress _sample = new();
     private readonly List<double> _rates = new();
     private double _lastRateTime;
@@ -406,7 +406,7 @@ public partial class CopyPage : UserControl
 
     private void EnqueueCopy()
     {
-        if (_preview == null || !_preview.Ready) return;
+        if (_shuttingDown || _preview == null || !_preview.Ready) return;
         var plan = _preview;
         _queue.Add(plan);
         ResetDraft();
@@ -431,7 +431,7 @@ public partial class CopyPage : UserControl
 
     private void NextCopy()
     {
-        if (_active != null || _queue.Count == 0) return;
+        if (_shuttingDown || _active != null || _queue.Count == 0) return;
         var plan = _queue[0];
         _queue.RemoveAt(0);
         var persist = _host.Prefs.Record;
@@ -553,6 +553,14 @@ public partial class CopyPage : UserControl
         UpdateActiveUi();
         _gate?.SetPaused(false);
         _cts.Cancel();
+    }
+
+    /// <summary>应用退出时调用：清空等待队列并取消当前任务，之后不再自动启动下一个任务。</summary>
+    public void Shutdown()
+    {
+        _shuttingDown = true;
+        _queue.Clear();
+        RequestCancel();
     }
 
     private void BtnViewCopyHistory_Click(object sender, RoutedEventArgs e) => _host.OpenCopyHistory();

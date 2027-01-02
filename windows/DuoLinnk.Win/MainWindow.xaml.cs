@@ -24,23 +24,38 @@ public partial class MainWindow : Window
 
     protected override void OnClosing(CancelEventArgs e)
     {
-        // 有任务进行中（含暂停的 robocopy / 硬链接创建）时先确认，再取消任务并结束子进程。
-        var running = PageLink.HasActive || PageCopy.HasActive;
-        if (running && !_closing)
+        // 已在退出流程中（等待任务收尾后的再入）或没有任务在跑：直接关闭。
+        if (_closing || !(PageLink.HasActive || PageCopy.HasActive || _busy))
         {
-            e.Cancel = true;
-            var ok = ConfirmDialog.Show(this, "退出 DuoLinnk",
-                "任务正在进行，退出会取消当前任务并结束复制子进程。已完成的部分会保留。",
-                null, "退出");
-            if (!ok) return;
-            _closing = true;
-            PageLink.RequestCancel();
-            PageCopy.RequestCancel();
-            if (_busy) _busyCts?.Cancel();
-            Close();
+            base.OnClosing(e);
             return;
         }
-        base.OnClosing(e);
+
+        // 有任务进行中（含暂停的 robocopy / 硬链接创建）时先确认。
+        e.Cancel = true;
+        var ok = ConfirmDialog.Show(this, "退出 DuoLinnk",
+            "任务正在进行，退出会取消当前任务并结束复制子进程。已完成的部分会保留。",
+            null, "退出");
+        if (!ok) return;
+
+        // 停止队列调度 → 取消正在执行的任务（结束 robocopy 子进程树）→ 保存状态，
+        // 等任务真正结束后再异步关闭窗口；不能在关闭事件中重入 Close()。
+        _closing = true;
+        PageLink.Shutdown();
+        PageCopy.Shutdown();
+        if (_busy) _busyCts?.Cancel();
+
+        var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
+        var waited = 0;
+        timer.Tick += (_, _) =>
+        {
+            waited += 120;
+            var running = PageLink.HasActive || PageCopy.HasActive || _busy;
+            if (running && waited < 15000) return;
+            timer.Stop();
+            Close();
+        };
+        timer.Start();
     }
 
     private bool _closing;

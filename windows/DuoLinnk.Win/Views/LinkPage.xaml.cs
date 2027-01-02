@@ -31,7 +31,7 @@ public partial class LinkPage : UserControl
     private LinkRequest? _active;
     private readonly List<LinkRequest> _queue = new();
     private readonly List<LinkSummary> _results = new();
-    private bool _showing, _paused, _hold, _cancelling;
+    private bool _showing, _paused, _hold, _cancelling, _shuttingDown;
     private LinkProgress _sample = new();
     private readonly List<double> _rates = new();
     private double _lastRateTime;
@@ -535,6 +535,7 @@ public partial class LinkPage : UserControl
 
     private void EnqueueLinks(Guid? confirmed = null)
     {
+        if (_shuttingDown) return;
         if (_plan == null) return;
         var job = _plan;
         if (job.Sources.Count != _sources.Count || !job.Sources.Zip(_sources).All(p => p.First.Url == p.Second.Url && p.First.Prefix == p.Second.Prefix)) return;
@@ -571,7 +572,7 @@ public partial class LinkPage : UserControl
 
     private void NextLink()
     {
-        if (_active != null || _hold || _queue.Count == 0) return;
+        if (_shuttingDown || _active != null || _hold || _queue.Count == 0) return;
         var request = _queue[0];
         _queue.RemoveAt(0);
         _active = request;
@@ -702,6 +703,14 @@ public partial class LinkPage : UserControl
         UpdateActiveUi();
         _gate?.SetPaused(false);
         _cts.Cancel();
+    }
+
+    /// <summary>应用退出时调用：清空等待队列并取消当前任务，之后不再自动启动下一个任务。</summary>
+    public void Shutdown()
+    {
+        _shuttingDown = true;
+        _queue.Clear();
+        RequestCancel();
     }
 
     private void BtnPauseAll_Click(object sender, RoutedEventArgs e) => PauseLinks(!_hold, true);

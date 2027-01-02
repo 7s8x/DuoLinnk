@@ -313,6 +313,58 @@ public static class Program
             Console.WriteLine($"restored glyph={Glyph(maxButton.Content)} tip={maxButton.ToolTip}");
             if (Glyph(maxButton.Content) != "E922") Failures.Add("还原按钮未切回最大化图标");
 
+            // ── 39 暂停复制：robocopy 被挂起，界面显示已暂停 ──
+            var robocopyBaseline = Process.GetProcessesByName("robocopy").Length;
+            var copiesBeforeExit = window.Copies.Count;
+            Click(window, "NavCopy");
+            window.CopyView.SetShowing(false);
+            // 清掉第 25 步遗留在草稿里的「补充」来源，避免与新来源合并预检。
+            Click(window.CopyView, "BtnSourceRemove");
+            window.CopyView.AddSources(new[] { Path.Combine(root, "大文件") });
+            var previewClock = Stopwatch.StartNew();
+            WaitUntil(() => Text(window.CopyView, "StatCount").Replace(",", "") == "1200" || Text(window.CopyView, "ProblemText").Length > 0,
+                60000, "大目录复制预检未完成(1200)");
+            Console.WriteLine($"preview elapsed={previewClock.ElapsedMilliseconds}ms problem={Text(window.CopyView, "ProblemText")}");
+            Click(window.CopyView, "BtnStartCopy");
+            WaitUntil(() => window.CopyView.ShowingTransfers, 3000, "未进入复制进行中视图");
+            Pump(400);
+            Click(window.CopyView, "BtnPauseCopy");
+            Pump(400);
+            Console.WriteLine("pause title=" + Text(window.CopyView, "ActiveTitle") + " file=" + Text(window.CopyView, "ActiveFile"));
+            if (Text(window.CopyView, "ActiveTitle") != "已暂停") Failures.Add("暂停后未显示已暂停");
+            Shot(window, "39-copy-paused.png");
+
+            // ── 40 暂停时加入复制队列；退出确认先取消，窗口保持打开 ──
+            window.CopyView.SetShowing(false);
+            window.CopyView.AddSources(new[] { Path.Combine(root, "补充") });
+            WaitUntil(() => Text(window.CopyView, "PreviewTitle").Contains("补充"), 5000, "排队任务预检未完成");
+            Click(window.CopyView, "BtnStartCopy");
+            WaitUntil(() => Text(window.CopyView, "QueueHeader") == "等待中 · 1", 3000, "任务未进入等待队列");
+            Pump(150);
+            Shot(window, "40-copy-queued.png");
+
+            WhenDialog<ConfirmDialog>(d =>
+            {
+                Shot(d, "41-exit-confirm.png");
+                Click(d, "CancelButton");
+            });
+            window.Close();
+            Pump(300);
+            if (!window.IsVisible) Failures.Add("退出确认取消后窗口不应关闭");
+            if (!window.CopyView.HasActive) Failures.Add("取消退出后任务不应被取消");
+
+            // ── 41 确认退出：清空等待队列、取消任务、结束 robocopy，然后窗口关闭 ──
+            WhenDialog<ConfirmDialog>(d => Click(d, "ConfirmButton"));
+            window.Close();
+            WaitUntil(() => !window.IsVisible, 20000, "确认退出后窗口未关闭");
+            WaitUntil(() => Process.GetProcessesByName("robocopy").Length <= robocopyBaseline, 10000, "robocopy 子进程未结束");
+            Pump(300);
+            Console.WriteLine($"exit copies={window.Copies.Count} active={window.CopyView.HasActive}");
+            if (window.CopyView.HasActive) Failures.Add("退出后仍有进行中的任务");
+            // 只允许新增当前任务自己的历史记录；排队任务若被启动会再多一条。
+            if (window.Copies.Count > copiesBeforeExit + 1) Failures.Add("等待队列中的任务在退出后被启动了");
+            if (File.Exists(Path.Combine(root, "links", "补充", "Z.txt"))) Failures.Add("排队任务在退出后执行了写入");
+
             window.Close();
             Pump(150);
         }
@@ -351,6 +403,10 @@ public static class Program
         var other = Path.Combine(root, "其他");
         Directory.CreateDirectory(other);
         File.WriteAllText(Path.Combine(other, "X.txt"), new string('x', 4096), Encoding.UTF8);
+        var big = Path.Combine(root, "大文件");
+        Directory.CreateDirectory(big);
+        // 5000 个小文件 → 复制按 200 个一组分块运行，任务持续数秒，便于在界面上暂停。
+        for (var i = 0; i < 1200; i++) File.WriteAllText(Path.Combine(big, "f" + i + ".txt"), "x");
     }
 
     private static void PreparePrefs(string destination)
