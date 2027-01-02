@@ -1,0 +1,157 @@
+<Window x:Class="DuoLinnk.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:views="clr-namespace:DuoLinnk.Views"
+        xmlns:controls="clr-namespace:DuoLinnk.Controls"
+        Title="DuoLinnk" Width="1120" Height="742" MinWidth="980" MinHeight="690"
+        WindowStartupLocation="CenterScreen" Background="{StaticResource WindowBgBrush}"
+        FontFamily="{StaticResource UiFont}" TextOptions.TextFormattingMode="Display"
+        UseLayoutRounding="True" SnapsToDevicePixels="True">
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="0" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False"/>
+    </WindowChrome.WindowChrome>
+
+    <Grid x:Name="Root">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="212"/>
+            <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
+
+        <!-- ───────────── 侧栏 ───────────── -->
+        <Border Grid.Column="0" Background="{StaticResource SidebarBrush}" BorderBrush="{StaticResource DividerBrush}" BorderThickness="0,0,1,0">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <!-- 品牌 -->
+                <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="15,24,15,22">
+                    <Image Source="Assets/DuoLinnk-Mark.png" Width="48" Height="48" RenderOptions.BitmapScalingMode="HighQuality"/>
+                    <TextBlock Text="DuoLinnk" FontSize="23" FontWeight="Bold" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                </StackPanel>
+
+                <TextBlock Grid.Row="1" Text="工作区" FontSize="12" FontWeight="Bold" Foreground="{StaticResource TextSecondaryBrush}" Margin="29,0,0,6"/>
+
+                <!-- 工作区导航 -->
+                <StackPanel Grid.Row="2" Margin="15,0,15,8">
+                    <Button x:Name="NavLink" Style="{StaticResource NavButton}" Tag="1" Click="Nav_Click" Margin="0,0,0,5">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock x:Name="NavLinkIcon" Text="&#xE71B;" FontFamily="{StaticResource IconFont}" FontSize="15" Width="20" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="1" Text="硬链接" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                            <Border x:Name="NavLinkBadge" Grid.Column="2" Background="#2E6B7280" CornerRadius="9" Padding="7,2" Visibility="Collapsed">
+                                <TextBlock x:Name="NavLinkCount" Text="0" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}"/>
+                            </Border>
+                        </Grid>
+                    </Button>
+                    <Button x:Name="NavCopy" Style="{StaticResource NavButton}" Tag="3" Click="Nav_Click" Margin="0,0,0,5">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock x:Name="NavCopyIcon" Text="&#xE8C8;" FontFamily="{StaticResource IconFont}" FontSize="15" Width="20" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="1" Text="复制" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                            <Border x:Name="NavCopyBadge" Grid.Column="2" Background="#2E6B7280" CornerRadius="9" Padding="7,2" Visibility="Collapsed">
+                                <TextBlock x:Name="NavCopyCount" Text="0" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}"/>
+                            </Border>
+                        </Grid>
+                    </Button>
+                    <Button x:Name="NavQuery" Style="{StaticResource NavButton}" Tag="0" Click="Nav_Click" Margin="0,0,0,5">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock x:Name="NavQueryIcon" Text="&#xE721;" FontFamily="{StaticResource IconFont}" FontSize="15" Width="20" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="1" Text="查询" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                        </Grid>
+                    </Button>
+                    <Button x:Name="NavHistory" Style="{StaticResource NavButton}" Tag="2" Click="Nav_Click">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock x:Name="NavHistoryIcon" Text="&#xE81C;" FontFamily="{StaticResource IconFont}" FontSize="15" Width="20" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="1" Text="历史" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                        </Grid>
+                    </Button>
+                </StackPanel>
+
+                <!-- 迷你进度卡 + 设置 -->
+                <StackPanel Grid.Row="3" Margin="15,0,15,4">
+                    <StackPanel x:Name="MiniPanel"/>
+                </StackPanel>
+
+                <Border Grid.Row="4" BorderBrush="{StaticResource DividerBrush}" BorderThickness="0,1,0,0" Padding="16,8,16,10">
+                    <Button x:Name="BtnSettings" Style="{StaticResource NavButton}" Height="36" Click="BtnSettings_Click">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="&#xE713;" FontFamily="{StaticResource IconFont}" FontSize="15" Width="20" VerticalAlignment="Center" Foreground="{StaticResource TextPrimaryBrush}"/>
+                            <TextBlock Text="设置" Margin="10,0,0,0" VerticalAlignment="Center" FontSize="14"/>
+                        </StackPanel>
+                    </Button>
+                </Border>
+            </Grid>
+        </Border>
+
+        <!-- ───────────── 主内容 ───────────── -->
+        <Grid Grid.Column="1">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <!-- 页头（标题栏可拖动；右上角为 Windows 窗口按钮） -->
+            <Grid Grid.Row="0" Height="62" Background="Transparent" MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <Grid Grid.Column="0" Margin="28,0,8,0">
+                    <TextBlock x:Name="HeaderTitle" Style="{StaticResource PageTitle}" VerticalAlignment="Center" Text="硬链接"/>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                        <controls:Segmented x:Name="QueryModeSegment" Width="235" Visibility="Collapsed"/>
+                        <controls:Segmented x:Name="LinkTabsSegment" Width="245" Visibility="Visible"/>
+                        <controls:Segmented x:Name="HistoryTypeSegment" Width="235" Visibility="Collapsed"/>
+                        <controls:Segmented x:Name="CopyTabsSegment" Width="245" Visibility="Collapsed"/>
+                    </StackPanel>
+                </Grid>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="BtnMinimize" Style="{StaticResource CaptionButton}" Content="&#xE921;" ToolTip="最小化" Click="CaptionMin_Click"/>
+                    <Button x:Name="BtnMaximize" Style="{StaticResource CaptionButton}" Content="&#xE922;" ToolTip="最大化" Click="CaptionMax_Click"/>
+                    <Button x:Name="BtnClose" Style="{StaticResource CaptionCloseButton}" Content="&#xE8BB;" ToolTip="关闭" Click="CaptionClose_Click"/>
+                </StackPanel>
+            </Grid>
+
+            <!-- 页面 -->
+            <Grid Grid.Row="1" Margin="28,0,28,0">
+                <views:LinkPage x:Name="PageLink"/>
+                <views:CopyPage x:Name="PageCopy" Visibility="Collapsed"/>
+                <views:QueryPage x:Name="PageQuery" Visibility="Collapsed"/>
+                <views:HistoryPage x:Name="PageHistory" Visibility="Collapsed"/>
+            </Grid>
+
+            <!-- 底部忙碌条 -->
+            <Border x:Name="BusyBar" Grid.Row="2" Visibility="Collapsed" Background="#E9F1FB" BorderBrush="{StaticResource DividerBrush}" BorderThickness="0,1,0,0" Padding="28,9">
+                <Grid>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <ProgressBar IsIndeterminate="True" Width="64" Height="4" VerticalAlignment="Center" Foreground="{StaticResource AccentBrush}" Background="#D3DEEE" BorderThickness="0"/>
+                        <TextBlock x:Name="BusyText" FontSize="13" Foreground="{StaticResource TextPrimaryBrush}" Margin="12,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="620"/>
+                    </StackPanel>
+                    <Button x:Name="BtnCancelBusy" Style="{StaticResource PillButton}" Content="取消任务" HorizontalAlignment="Right" VerticalAlignment="Center" Click="BtnCancelBusy_Click"/>
+                </Grid>
+            </Border>
+        </Grid>
+    </Grid>
+</Window>

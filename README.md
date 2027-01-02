@@ -72,6 +72,19 @@ zsh package.sh
 
 首次构建生成 `dist/DuoLinnk.app`，再次构建请查看脚本输出路径。请在 Apple 芯片 Mac 上打包。
 
+## Windows 版
+
+Windows 版源码位于 [`windows/`](windows/README.md)，界面使用 .NET 8 + WPF 重写：左侧工作区导航（硬链接、复制、查询、历史）、右侧卡片式工作区与设置窗口，整体结构与配色与 macOS 版对应；核心判定规则一致，复制写入由 Windows 自带的 `robocopy` 完成。需要 Windows 10 / 11（x64）。
+
+```sh
+cd windows
+bash pack.sh              # 框架依赖版 → dist/DuoLinnk-win-x64，需要 .NET 8 Desktop Runtime
+bash pack.sh standalone   # 自包含单文件 → dist/DuoLinnk-win-x64-standalone，无需安装运行时
+bash test.sh --probe      # 核心自检 + 界面探针（38 张截图）
+```
+
+详细的构建方式、功能对照与已知差异见 [windows/README.md](windows/README.md)。
+
 ## English
 
 **[Download v1.1.1 (Build 21) for Apple silicon](https://github.com/7s8x/DuoLinnk/releases/download/v1.1.1/DuoLinnk-1.1.1-macOS-arm64.zip)** · [Release notes and checksums](https://github.com/7s8x/DuoLinnk/releases/tag/v1.1.1)

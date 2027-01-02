@@ -1,0 +1,345 @@
+<UserControl x:Class="DuoLinnk.Views.HistoryPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:DuoLinnk.Controls"
+             Background="Transparent">
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVis"/>
+    </UserControl.Resources>
+    <Grid>
+        <!-- ───────────── 硬链接历史 ───────────── -->
+        <Grid x:Name="LinkHistoryView">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <!-- 工具栏 -->
+            <Grid Grid.Row="0" Margin="0,0,0,12">
+                <controls:Segmented x:Name="LinkTaskFilter" Width="258" HorizontalAlignment="Left"/>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button x:Name="BtnVerifyAll" Style="{StaticResource PillButton}" Content="核验全部" Margin="0,0,8,0" Click="BtnVerifyAll_Click"/>
+                    <controls:SearchBox x:Name="LinkSearch" Width="236"/>
+                </StackPanel>
+            </Grid>
+
+            <!-- 任务列表 / 空状态 -->
+            <Border Grid.Row="1" Style="{StaticResource Card}">
+                <Grid>
+                    <Grid x:Name="LinkListArea">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+                        <Grid Height="30" Background="#F7F8FA">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="152"/>
+                                <ColumnDefinition Width="64"/>
+                                <ColumnDefinition Width="88"/>
+                                <ColumnDefinition Width="112"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="任务名称" Style="{StaticResource Caption}" VerticalAlignment="Center" Margin="40,0,0,0"/>
+                            <TextBlock Grid.Column="1" Text="创建时间" Style="{StaticResource Caption}" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="2" Text="文件数" Style="{StaticResource Caption}" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="3" Text="创建结果" Style="{StaticResource Caption}" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="4" Text="最近核验" Style="{StaticResource Caption}" VerticalAlignment="Center"/>
+                        </Grid>
+                        <Border Grid.Row="1" BorderBrush="{StaticResource DividerBrush}" BorderThickness="0,1,0,0">
+                            <ListBox x:Name="LinkJobList" Style="{StaticResource MacList}" SelectionChanged="LinkJobList_SelectionChanged">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid Height="36">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="152"/>
+                                                <ColumnDefinition Width="64"/>
+                                                <ColumnDefinition Width="88"/>
+                                                <ColumnDefinition Width="112"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="&#xE8B7;" FontFamily="{StaticResource IconFont}" FontSize="14" Foreground="{StaticResource AccentBrush}" VerticalAlignment="Center" Margin="14,0,9,0"/>
+                                            <TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/>
+                                            <TextBlock Grid.Column="2" Text="{Binding DateText}" FontSize="13" VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                            <TextBlock Grid.Column="3" Text="{Binding FilesText}" FontSize="13" VerticalAlignment="Center"/>
+                                            <TextBlock Grid.Column="4" Text="{Binding StatusText}" FontSize="13" VerticalAlignment="Center"/>
+                                            <TextBlock Grid.Column="5" Text="{Binding SummaryText}" FontSize="13" FontWeight="SemiBold" Foreground="{Binding SummaryBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                        </Border>
+                    </Grid>
+                    <Grid x:Name="EmptyLink" Visibility="Collapsed">
+                        <Rectangle RadiusX="16" RadiusY="16" Fill="#F0F6FD" Stroke="#8FB8E8" StrokeThickness="1" StrokeDashArray="4 3"/>
+                        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                            <TextBlock Text="&#xE81C;" FontFamily="{StaticResource IconFont}" FontSize="42" Foreground="{StaticResource AccentBrush}" HorizontalAlignment="Center"/>
+                            <TextBlock x:Name="EmptyLinkTitle" Text="暂无任务" FontSize="19" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,14,0,5"/>
+                            <TextBlock x:Name="EmptyLinkCaption" Text="完成创建后，可在这里查看报告和重新核验" Foreground="{StaticResource TextSecondaryBrush}" FontSize="14" HorizontalAlignment="Center"/>
+                        </StackPanel>
+                    </Grid>
+                </Grid>
+            </Border>
+
+            <!-- 明细 -->
+            <Border x:Name="LinkDetailCard" Grid.Row="2" Style="{StaticResource Card}" Margin="0,12,0,0" Padding="16,14" Visibility="Collapsed">
+                <StackPanel>
+                    <Grid>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock x:Name="DetailName" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="320"/>
+                            <Border x:Name="DetailTemp" Background="{StaticResource AttentionSoftBrush}" CornerRadius="6" Padding="7,2" Margin="10,0,0,0" Visibility="Collapsed">
+                                <TextBlock Text="仅本次会话" FontSize="11.5" Foreground="{StaticResource AttentionBrush}"/>
+                            </Border>
+                            <TextBlock x:Name="DetailVerified" Style="{StaticResource Caption}" VerticalAlignment="Center" Margin="10,0,0,0"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                            <controls:Segmented x:Name="DetailFilter" Width="224" Margin="0,0,6,0"/>
+                            <Button x:Name="BtnDetailMore" Style="{StaticResource IconButton}" Content="&#xE712;" FontSize="13" ToolTip="任务操作" Click="BtnDetailMore_Click"/>
+                        </StackPanel>
+                    </Grid>
+
+                    <Grid Margin="0,10,0,0">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="30"/>
+                            <RowDefinition Height="30"/>
+                        </Grid.RowDefinitions>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <!-- 来源 -->
+                        <TextBlock Grid.Row="0" Grid.Column="0" Text="&#xE8B7;" FontFamily="{StaticResource IconFont}" FontSize="12.5" Foreground="{StaticResource AccentBrush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                        <TextBlock x:Name="DetailSrcText" Grid.Row="0" Grid.Column="1" FontSize="12.5" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock x:Name="DetailSrcLabel" Grid.Row="0" Grid.Column="2" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="8,0,4,0"/>
+                        <Button x:Name="BtnDetailSrcReveal" Grid.Row="0" Grid.Column="3" Style="{StaticResource IconButton}" Content="&#xE8A7;" FontSize="12" ToolTip="在资源管理器中显示" Click="BtnDetailSrcReveal_Click"/>
+                        <Button x:Name="BtnDetailSrcCopy" Grid.Row="0" Grid.Column="4" Style="{StaticResource IconButton}" Content="&#xE8C8;" FontSize="12" ToolTip="复制路径" Click="BtnDetailSrcCopy_Click"/>
+                        <!-- 目标 -->
+                        <TextBlock Grid.Row="1" Grid.Column="0" Text="&#xE8B7;" FontFamily="{StaticResource IconFont}" FontSize="12.5" Foreground="{StaticResource AccentBrush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                        <TextBlock x:Name="DetailDstText" Grid.Row="1" Grid.Column="1" FontSize="12.5" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock x:Name="DetailDstLabel" Grid.Row="1" Grid.Column="2" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="8,0,4,0" Text="目标"/>
+                        <Button x:Name="BtnDetailDstReveal" Grid.Row="1" Grid.Column="3" Style="{StaticResource IconButton}" Content="&#xE8A7;" FontSize="12" ToolTip="在资源管理器中显示" Click="BtnDetailDstReveal_Click"/>
+                        <Button x:Name="BtnDetailDstCopy" Grid.Row="1" Grid.Column="4" Style="{StaticResource IconButton}" Content="&#xE8C8;" FontSize="12" ToolTip="复制路径" Click="BtnDetailDstCopy_Click"/>
+                    </Grid>
+
+                    <!-- 核验统计 -->
+                    <Grid Height="56" Margin="0,8,0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="1"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="1"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="1"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="1"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="&#xE71B;" FontFamily="{StaticResource IconFont}" FontSize="15" Foreground="{StaticResource GoodBrush}" VerticalAlignment="Center"/>
+                            <StackPanel Margin="9,0,0,0"><TextBlock x:Name="DSLinked" FontSize="17" FontWeight="Bold" Text="—"/><TextBlock Text="仍有关联" Style="{StaticResource Caption}"/></StackPanel>
+                        </StackPanel>
+                        <Border Grid.Column="1" Background="{StaticResource DividerBrush}" Margin="0,10"/>
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0">
+                            <TextBlock Text="&#xE710;" FontFamily="{StaticResource IconFont}" FontSize="15" Foreground="{StaticResource AccentBrush}" VerticalAlignment="Center"/>
+                            <StackPanel Margin="9,0,0,0"><TextBlock x:Name="DSAdd" FontSize="17" FontWeight="Bold" Text="—"/><TextBlock Text="新增待建" Style="{StaticResource Caption}"/></StackPanel>
+                        </StackPanel>
+                        <Border Grid.Column="3" Background="{StaticResource DividerBrush}" Margin="0,10"/>
+                        <StackPanel Grid.Column="4" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0">
+                            <TextBlock Text="&#xE7BA;" FontFamily="{StaticResource IconFont}" FontSize="15" Foreground="{StaticResource AttentionBrush}" VerticalAlignment="Center"/>
+                            <StackPanel Margin="9,0,0,0"><TextBlock x:Name="DSMissing" FontSize="17" FontWeight="Bold" Text="—"/><TextBlock Text="缺失待补" Style="{StaticResource Caption}"/></StackPanel>
+                        </StackPanel>
+                        <Border Grid.Column="5" Background="{StaticResource DividerBrush}" Margin="0,10"/>
+                        <StackPanel Grid.Column="6" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0">
+                            <TextBlock Text="&#xE8A5;" FontFamily="{StaticResource IconFont}" FontSize="15" Foreground="{StaticResource PurpleBrush}" VerticalAlignment="Center"/>
+                            <StackPanel Margin="9,0,0,0"><TextBlock x:Name="DSExtra" FontSize="17" FontWeight="Bold" Text="—"/><TextBlock Text="目标额外" Style="{StaticResource Caption}"/></StackPanel>
+                        </StackPanel>
+                        <Border Grid.Column="7" Background="{StaticResource DividerBrush}" Margin="0,10"/>
+                        <StackPanel Grid.Column="8" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0">
+                            <TextBlock Text="&#xE7BA;" FontFamily="{StaticResource IconFont}" FontSize="15" Foreground="{StaticResource AttentionBrush}" VerticalAlignment="Center"/>
+                            <StackPanel Margin="9,0,0,0"><TextBlock x:Name="DSOther" FontSize="17" FontWeight="Bold" Text="—"/><TextBlock Text="其他待处理" Style="{StaticResource Caption}"/></StackPanel>
+                        </StackPanel>
+                    </Grid>
+
+                    <Border Height="1" Background="{StaticResource DividerBrush}"/>
+                    <ScrollViewer Height="138" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,8,0,0">
+                        <ItemsControl x:Name="DetailList">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid Height="32">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="22"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="86"/>
+                                            <ColumnDefinition Width="122"/>
+                                            <ColumnDefinition Width="28"/>
+                                            <ColumnDefinition Width="28"/>
+                                            <ColumnDefinition Width="44"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="{Binding Icon}" FontFamily="{StaticResource IconFont}" FontSize="13.5" Foreground="{StaticResource AccentBrush}" VerticalAlignment="Center"/>
+                                        <TextBlock Grid.Column="1" Text="{Binding Relative}" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding Tooltip}"/>
+                                        <TextBlock Grid.Column="2" Text="{Binding ResultText}" FontSize="12.5" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Grid.Column="3" Text="{Binding CheckText}" FontSize="12.5" FontWeight="SemiBold" Foreground="{Binding CheckBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding CheckText}"/>
+                                        <Button Grid.Column="4" Style="{StaticResource IconButton}" Content="&#xE8A7;" FontSize="11.5" Width="26" Height="26" ToolTip="在资源管理器中显示" Tag="{Binding}" Click="DetailReveal_Click"/>
+                                        <Button Grid.Column="5" Style="{StaticResource IconButton}" Content="&#xE7B8;" FontSize="11.5" Width="26" Height="26" ToolTip="{Binding BackupPath}" Tag="{Binding}" Visibility="{Binding HasBackup, Converter={StaticResource BoolToVis}}" Click="DetailBackup_Click"/>
+                                        <Button Grid.Column="6" Style="{StaticResource LinkButton}" Content="查询" FontSize="12" Padding="2,2" Tag="{Binding}" Click="DetailQuery_Click"/>
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                    <TextBlock x:Name="DetailEmpty" Text="没有匹配项" Style="{StaticResource Caption}" HorizontalAlignment="Center" Margin="0,10,0,10" Visibility="Collapsed"/>
+                </StackPanel>
+            </Border>
+
+            <!-- 底部操作 -->
+            <Grid x:Name="LinkDetailBar" Grid.Row="3" Margin="0,10,0,14" Visibility="Collapsed">
+                <TextBlock x:Name="DetailNote" Style="{StaticResource Caption}" FontSize="13" VerticalAlignment="Center"/>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button x:Name="BtnConversion" Style="{StaticResource PillButton}" Content="检查转换" Margin="0,0,8,0" Visibility="Collapsed" Click="BtnConversion_Click"/>
+                    <Button x:Name="BtnContinue" Style="{StaticResource PillButton}" Content="继续创建" Margin="0,0,8,0" Visibility="Collapsed" Click="BtnContinue_Click"/>
+                    <Button x:Name="BtnVerify" Style="{StaticResource PillButton}" Content="重新核验" Margin="0,0,8,0" Click="BtnVerify_Click"/>
+                    <Button x:Name="BtnRepair" Style="{StaticResource PrimaryButton}" Content="预览补链 (0)" Click="BtnRepair_Click"/>
+                </StackPanel>
+            </Grid>
+        </Grid>
+
+        <!-- ───────────── 复制历史 ───────────── -->
+        <Grid x:Name="CopyHistoryView" Visibility="Collapsed">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <Grid Grid.Row="0" Margin="0,0,0,12">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="复制历史" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    <TextBlock Text="robocopy 复制记录" Style="{StaticResource Caption}" VerticalAlignment="Center" Margin="10,0,0,0"/>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <controls:SearchBox x:Name="CopySearch" Width="220" Margin="0,0,8,0"/>
+                    <Button x:Name="BtnCopyRefresh" Style="{StaticResource PillButton}" Content="刷新" Click="BtnCopyRefresh_Click"/>
+                </StackPanel>
+            </Grid>
+
+            <Border Grid.Row="1" Style="{StaticResource Card}">
+                <Grid>
+                    <Grid x:Name="CopyListArea">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+                        <Grid Height="30" Background="#F7F8FA">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="152"/>
+                                <ColumnDefinition Width="68"/>
+                                <ColumnDefinition Width="118"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="任务名称" Style="{StaticResource Caption}" VerticalAlignment="Center" Margin="40,0,0,0"/>
+                            <TextBlock Grid.Column="1" Text="创建时间" Style="{StaticResource Caption}" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="2" Text="文件数" Style="{StaticResource Caption}" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="3" Text="状态" Style="{StaticResource Caption}" VerticalAlignment="Center"/>
+                        </Grid>
+                        <Border Grid.Row="1" BorderBrush="{StaticResource DividerBrush}" BorderThickness="0,1,0,0">
+                            <ListBox x:Name="CopyRecordList" Style="{StaticResource MacList}" SelectionChanged="CopyRecordList_SelectionChanged">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid Height="36">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="152"/>
+                                                <ColumnDefinition Width="68"/>
+                                                <ColumnDefinition Width="118"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="&#xE8C8;" FontFamily="{StaticResource IconFont}" FontSize="14" Foreground="{StaticResource AccentBrush}" VerticalAlignment="Center" Margin="14,0,9,0"/>
+                                            <TextBlock Grid.Column="1" Text="{Binding Title}" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding Tooltip}"/>
+                                            <TextBlock Grid.Column="2" Text="{Binding DateText}" FontSize="13" VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                            <TextBlock Grid.Column="3" Text="{Binding FilesText}" FontSize="13" VerticalAlignment="Center"/>
+                                            <TextBlock Grid.Column="4" Text="{Binding StatusText}" FontSize="13" FontWeight="SemiBold" Foreground="{Binding StatusBrush}" VerticalAlignment="Center"/>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                        </Border>
+                    </Grid>
+                    <Grid x:Name="EmptyCopy" Visibility="Collapsed">
+                        <Rectangle RadiusX="16" RadiusY="16" Fill="#F0F6FD" Stroke="#8FB8E8" StrokeThickness="1" StrokeDashArray="4 3"/>
+                        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                            <TextBlock Text="&#xE8C8;" FontFamily="{StaticResource IconFont}" FontSize="42" Foreground="{StaticResource AccentBrush}" HorizontalAlignment="Center"/>
+                            <TextBlock x:Name="EmptyCopyTitle" Text="暂无复制记录" FontSize="19" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,14,0,5"/>
+                            <TextBlock x:Name="EmptyCopyCaption" Text="启用历史记录后，已启动的复制任务会显示在这里" Foreground="{StaticResource TextSecondaryBrush}" FontSize="14" HorizontalAlignment="Center"/>
+                        </StackPanel>
+                    </Grid>
+                </Grid>
+            </Border>
+
+            <Border x:Name="CopyDetailCard" Grid.Row="2" Style="{StaticResource Card}" Margin="0,12,0,0" Padding="16,14" Visibility="Collapsed">
+                <StackPanel>
+                    <Grid>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock x:Name="CDTitle" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="460"/>
+                            <TextBlock x:Name="CDStatus" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" Margin="12,0,0,0"/>
+                        </StackPanel>
+                        <TextBlock x:Name="CDMeta" Style="{StaticResource Caption}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                    </Grid>
+                    <TextBlock x:Name="CDDest" Style="{StaticResource Caption}" FontSize="12.5" Margin="0,6,0,0" TextTrimming="CharacterEllipsis"/>
+                    <Grid Height="56" Margin="0,8,0,4">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="1"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="1"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="1"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="1"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" VerticalAlignment="Center" HorizontalAlignment="Center">
+                            <TextBlock x:Name="CDFiles" FontSize="17" FontWeight="Bold" HorizontalAlignment="Center" Text="0"/>
+                            <TextBlock Text="文件" Style="{StaticResource Caption}" HorizontalAlignment="Center"/>
+                        </StackPanel>
+                        <Border Grid.Column="1" Background="{StaticResource DividerBrush}" Margin="0,10"/>
+                        <StackPanel Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Center">
+                            <TextBlock x:Name="CDDirs" FontSize="17" FontWeight="Bold" HorizontalAlignment="Center" Text="0"/>
+                            <TextBlock Text="新建目录" Style="{StaticResource Caption}" HorizontalAlignment="Center"/>
+                        </StackPanel>
+                        <Border Grid.Column="3" Background="{StaticResource DividerBrush}" Margin="0,10"/>
+                        <StackPanel Grid.Column="4" VerticalAlignment="Center" HorizontalAlignment="Center">
+                            <TextBlock x:Name="CDSkipped" FontSize="17" FontWeight="Bold" HorizontalAlignment="Center" Text="0"/>
+                            <TextBlock Text="跳过" Style="{StaticResource Caption}" HorizontalAlignment="Center"/>
+                        </StackPanel>
+                        <Border Grid.Column="5" Background="{StaticResource DividerBrush}" Margin="0,10"/>
+                        <StackPanel Grid.Column="6" VerticalAlignment="Center" HorizontalAlignment="Center">
+                            <TextBlock x:Name="CDFailed" FontSize="17" FontWeight="Bold" HorizontalAlignment="Center" Text="0"/>
+                            <TextBlock Text="失败" Style="{StaticResource Caption}" HorizontalAlignment="Center"/>
+                        </StackPanel>
+                        <Border Grid.Column="7" Background="{StaticResource DividerBrush}" Margin="0,10"/>
+                        <StackPanel Grid.Column="8" VerticalAlignment="Center" HorizontalAlignment="Center">
+                            <TextBlock x:Name="CDExit" FontSize="17" FontWeight="Bold" HorizontalAlignment="Center" Text="0"/>
+                            <TextBlock Text="退出码" Style="{StaticResource Caption}" HorizontalAlignment="Center"/>
+                        </StackPanel>
+                    </Grid>
+                    <Border Height="1" Background="{StaticResource DividerBrush}"/>
+                    <ScrollViewer MaxHeight="120" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,8,0,0">
+                        <StackPanel x:Name="CDNotes"/>
+                    </ScrollViewer>
+                    <Grid Margin="0,10,0,0">
+                        <TextBlock Text="重新复制会按当前设置预检来源与目标，robocopy 只补齐缺失文件。" Style="{StaticResource Caption}" VerticalAlignment="Center"/>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                            <Button x:Name="BtnCopyForget" Style="{StaticResource PillButton}" Content="忘记记录" Margin="0,0,8,0" Click="BtnCopyForget_Click"/>
+                            <Button x:Name="BtnCopyRedo" Style="{StaticResource PrimaryButton}" Content="重新复制" Click="BtnCopyRedo_Click"/>
+                        </StackPanel>
+                    </Grid>
+                </StackPanel>
+            </Border>
+        </Grid>
+    </Grid>
+</UserControl>
